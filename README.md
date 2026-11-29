@@ -35,6 +35,33 @@ python -m testlab        # uvicorn на http://127.0.0.1:8000, документ�
 `GIGACHAT_CREDENTIALS` (`client_id:secret` в base64) обязателен для генерации: без него
 `POST /materials/{id}/tests` вернёт `502`. Загрузке, списку, карточке и скачиванию он не нужен.
 
+## Фронтенд
+
+Веб-интерфейс преподавателя живёт в `frontend/` (React + TypeScript + Vite). Бэкенд он не меняет:
+запросы уходят на относительный `/api`, а dev-сервер и предпросмотр проксируют их на
+`http://127.0.0.1:8000` с отрезанием префикса.
+
+```powershell
+cd frontend
+npm install              # в PowerShell с запрещёнными .ps1-скриптами: npm.cmd install
+npm run dev              # http://127.0.0.1:5173
+npm run build            # сборка в frontend/dist
+npm run preview          # предпросмотр сборки на http://127.0.0.1:4173
+```
+
+Сначала должен быть запущен API (`python -m testlab`), иначе интерфейс покажет «Нет связи с
+сервером». Открывать `frontend/dist/index.html` файлом нельзя: без прокси Vite запросы к `/api` не
+дойдут до сервера. Адрес API можно задать явно переменной `VITE_API_BASE` (например, для стенда с
+включённым CORS).
+
+Проверки фронтенда:
+
+```powershell
+cd frontend
+npm test                 # vitest
+npm run typecheck        # tsc --noEmit
+```
+
 ## Проверки
 
 ```powershell
