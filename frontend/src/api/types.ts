@@ -1,0 +1,92 @@
+export type UserRole = "teacher" | "student";
+export type TestStatus = "draft" | "published" | "archived";
+export type QuestionType = "closed" | "open";
+
+export interface UserOut {
+  id: string;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  created_at: string;
+}
+
+export interface LoginResponse extends UserOut {
+  access_token: string;
+  token_type: string;
+}
+
+export interface RegisterRequest {
+  username: string;
+  password: string;
+  full_name: string;
+  role: UserRole;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+}
+
+export interface ClosedOptionOut {
+  id: string;
+  text: string;
+  is_correct: boolean;
+  order_index: number;
+}
+
+export interface QuestionOut {
+  id: string;
+  type: QuestionType;
+  text: string;
+  points: number;
+  order_index: number;
+  reference_answer: string | null;
+  options: ClosedOptionOut[];
+}
+
+export interface TestOut {
+  id: string;
+  title: string;
+  status: TestStatus;
+  generation_params: Record<string, unknown>;
+  questions: QuestionOut[];
+}
+
+export interface MaterialOut {
+  id: string;
+  title: string;
+  filename: string;
+  is_uploaded: boolean;
+  created_at: string;
+}
+
+export interface MaterialDetailOut extends MaterialOut {
+  test: TestOut | null;
+}
+
+export interface MaterialListOut {
+  items: MaterialOut[];
+  total: number;
+}
+
+export interface TestCreateRequest {
+  title: string | null;
+  closed_count: number;
+  open_count: number;
+  options_count: number;
+}
+
+export interface CheckItemRequest {
+  question_id: string;
+  question: string;
+  correct_answer: string;
+  user_answer: string;
+}
+
+export interface CheckResult extends CheckItemRequest {
+  is_correct: boolean;
+}
+
+export interface CheckResponse {
+  answers: CheckResult[];
+}

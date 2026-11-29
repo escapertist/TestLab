@@ -232,3 +232,9 @@ uploads/
 .pytest-tmp*/
 pytest-cache-files-*/
 .uv-cache/
+
+# Фронтенд: зависимости, сборка, локальный кеш npm
+node_modules/
+frontend/dist/
+frontend/.npm-cache/
+*.local

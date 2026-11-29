@@ -1,0 +1,519 @@
+# API TestLab — контракты эндпоинтов
+
+Формат карточки: **эндпоинт — зачем нужен**, затем `Request` и `Response`. Статусы:
+
+- **реализовано** — контракт снят с кода (`src/testlab/routers`, `schemas`).
+- **план (change)** — зафиксировано в активном change `openspec/changes/tests-lifecycle-endpoints`.
+- **план** — только из `docs/API.md`, OpenSpec-артефакта нет; контракт черновой.
+
+## 0. Соглашения
+
+| Что | Как |
+|---|---|
+| База | `http://127.0.0.1:8000`, без версионного префикса |
+| Тело | JSON, кроме `POST /materials` — `multipart/form-data` |
+| Время | ISO 8601 UTC с `Z`: `2026-11-24T10:15:30Z` |
+| Идентификаторы | UUID (`String(36)` в БД) |
+| Пагинация | `limit` 1..100 (по умолчанию 20), `offset` >= 0, иначе `422` |
+| Ошибка | `{"detail": "текст"}`; `422` — стандартный формат FastAPI (`detail: [{loc, msg, type}]`) |
+| Авторизация | `Authorization: Bearer <access_token>`, токен = `id` пользователя (заглушка вместо JWT) |
+
+Общие коды: `401` — токен не передан, не UUID или пользователь не найден; `403` — роль не `teacher`;
+`404` — объекта нет **или он чужой**; `422` — невалидное тело/параметры; `500` — сбой персистентности;
+`502` — ошибка GigaChat.
+
+## 1. Схемы
+
+### `UserOut`
+
+- `id` — UUID
+- `username` — str, 3–64
+- `full_name` — str, 2–255
+- `role` — `teacher` | `student`
+- `created_at` — datetime
+
+### `UserLoginResponse` = `UserOut` + `access_token` (str, равен `id` пользователя) + `token_type` (`"bearer"`)
+
+### `MaterialOut`
+
+- `id` — UUID
+- `title` — str
+- `filename` — str
+- `is_uploaded` — bool
+- `created_at` — datetime
+
+`file_path` не отдаётся ни в одном ответе.
+
+### `MaterialDetailOut` = `MaterialOut` + `test`: `TestOut` | null
+
+### `MaterialListOut` = `items`: `MaterialOut[]`, `total`: int
+
+### `ClosedOptionOut`
+
+- `id` — UUID
+- `text` — str
+- `is_correct` — bool
+- `order_index` — int
+
+### `QuestionOut`
+
+- `id` — UUID
+- `type` — `closed` | `open`
+- `text` — str
+- `points` — float
+- `order_index` — int
+- `reference_answer` — str | null (только `open`)
+- `options` — `ClosedOptionOut[]` (только `closed`)
+
+### `TestOut`
+
+- `id` — UUID
+- `title` — str
+- `status` — `draft` | `published` | `archived`
+- `generation_params` — объект: `model`, `closed_count`, `open_count`, `options_count`, `text_chars`, `text_truncated`
+- `questions` — `QuestionOut[]` по `order_index`
+
+<!-- Сейчас TestOut НЕ содержит material_id и created_at; change их добавляет, docs/API.md уже их показывает. -->
+<!-- points в БД default 1.0, генерация баллы не выставляет — у всех вопросов 1.0, хотя docs/API.md рисует 3 у открытого. -->
+<!-- change упоминает RubricOut и колонку questions.source («уже есть»), но в модели Question.source нет, RubricOut нет, рубрик нет: эталон открытого лежит в reference_answer. Контракт рубрик не определён. -->
+
+### `TestSummaryOut` (план) — элемент списка тестов
+
+- `id` — UUID
+- `material_id` — UUID
+- `title` — str
+- `status` — `draft` | `published` | `archived`
+- `created_at` — datetime
+
+Без `questions`: список не тянет вопросы из БД.
+
+### `TestListOut` (план) = `items`: `TestSummaryOut[]`, `total`: int
+
+### `TestCreateRequest`
+
+- `title` — str | null, 1–255 (null → название из ответа модели)
+- `closed_count` — int >= 0, по умолчанию 5
+- `open_count` — int >= 0, по умолчанию 2
+- `options_count` — int 2–10, по умолчанию 4
+- сумма `closed_count + open_count` — 1..20
+
+### `TestUpdateRequest` (план) — `{title}`: str 1–255, `extra="forbid"`
+
+### `CheckRequest` — `answers`: `CheckItem[]`, 1..20 элементов
+
+`CheckItem`: `question_id` (UUID), `question` (непустой str), `correct_answer` (непустой str),
+`user_answer` (str, может быть пустым).
+
+### `CheckResult` = `CheckItem` + `is_correct`: bool
+### `CheckResponse` = `answers`: `CheckResult[]` — тот же порядок, что в запросе
+
+### `AssignmentOut` (план)
+
+- `id` — UUID
+- `test_id` — UUID
+- `student_id` — UUID
+- `assigned_by` — UUID
+- `status` — str (`assigned`)
+- `created_at` — datetime
+
+<!-- enums для Assignment.status нет; полный набор значений из docs/API.md не определён. -->
+
+### `ResultOut` (план)
+
+- `id` — UUID
+- `assignment_id` — UUID
+- `test_version` — int (пока всегда 1)
+- `status` — str (`in_progress` | `auto_checked` | `graded`)
+- `auto_score` — float | null
+- `final_score` — float | null
+
+### `AnswerOut` (план)
+
+- `id` — UUID
+- `result_id` — UUID
+- `question_id` — UUID
+- `answer_text` — str | null
+- `selected_option_id` — UUID | null
+- `is_correct_auto` — bool | null
+- `llm_score` — float | null
+- `llm_feedback` — str | null
+- `teacher_score` — float | null
+- `teacher_comment` — str | null
+
+## 2. Аутентификация
+
+### 2.1 `POST /auth/register` — регистрирует пользователя с выбранной ролью, создаёт аккаунт
+
+**реализовано** · `201`
+
+- **Request:** JSON
+  - `username` — str 3–64, `^[a-zA-Z0-9_.-]+$`
+  - `password` — str 8–128
+  - `full_name` — str 2–255
+  - `role` — `teacher` | `student`, по умолчанию `student`
+- **Response:** `201` → `UserOut`
+- **Ошибки:** `400` — username занят, `422`
+
+### 2.2 `POST /auth/login` — проверяет пароль и выдаёт токен вместе с профилем
+
+**реализовано** · `200`
+
+- **Request:** JSON
+  - `username` — str 3–64
+  - `password` — str 1–128
+- **Response:** `200` → `UserLoginResponse`
+- **Ошибки:** `401` — неверный логин или пароль, `422`
+
+### 2.3 `GET /auth/me` — отдаёт профиль по токену: клиент узнаёт, кто залогинен и какая роль
+
+**реализовано** · `200`
+
+- **Request:** заголовок `Authorization: Bearer <access_token>`, тела нет
+- **Response:** `200` → `UserOut`
+- **Ошибки:** `401`
+
+## 3. Пользователи
+
+### 3.1 `GET /users?limit=&offset=` — список пользователей, чтобы преподаватель выбрал студентов для назначения
+
+**план** · `200`
+
+- **Request:** query `limit`, `offset`; ожидается фильтр `role=student`
+- **Response:** `200` → `{items: UserOut[], total: int}`
+- **Ошибки:** `401`, `403`, `422`
+- **Комментарий:** контракта нет даже в `docs/API.md` («не реализовано, план»). Без этого эндпоинта
+  `POST /tests/{test_id}/assignments` нечем заполнить `student_ids`.
+
+## 4. Материалы (teacher, только свои)
+
+### 4.1 `POST /materials` — загружает PDF-материал и сохраняет его, без вызова модели
+
+**реализовано** · `201`
+
+- **Request:** `multipart/form-data`
+  - `file` — PDF (`.pdf`, `application/pdf`), <= `UPLOADS_MAX_BYTES` (10 МБ), непустой, с текстовым слоем
+  - `title` — str 1–255
+  - `teacher_id` берётся из токена, не из тела
+- **Response:** `201` → `MaterialOut`
+- **Ошибки:** `400` — не PDF / пустой / нет текстового слоя, `401`, `403`, `413` — больше лимита,
+  `500` — файл уже записан на диск удаляется компенсацией
+
+### 4.2 `GET /materials?limit=&offset=` — список своих материалов для выбора, по чему генерировать тест
+
+**реализовано** · `200`
+
+- **Request:** query `limit` 1..100 (20), `offset` >= 0
+- **Response:** `200` → `MaterialListOut`, сортировка `created_at desc, id desc`
+- **Ошибки:** `401`, `403`, `422`
+
+### 4.3 `GET /materials/{material_id}` — карточка материала с вложенным тестом; главный экран преподавателя
+
+**реализовано** · `200`
+
+- **Request:** path `material_id` (UUID)
+- **Response:** `200` → `MaterialDetailOut`, `test` — тест материала или `null`, пока теста нет
+- **Ошибки:** `401`, `403`, `404`, `422`
+- **Комментарий:** `test` — единственный/последний тест материала; change добавляет правило «последний
+  по `created_at`», сейчас `get_by_material` тоже берёт последний.
+
+### 4.4 `GET /materials/{material_id}/file` — скачивает исходный PDF материала
+
+**реализовано** · `200`
+
+- **Request:** path `material_id` (UUID)
+- **Response:** `200` → бинарь `application/pdf`, `Content-Disposition: attachment; filename="<filename>"`
+- **Ошибки:** `401`, `403`, `404` — материала нет или файла нет на диске, `422`
+
+### 4.5 `DELETE /materials/{material_id}` — удаляет материал, его файл и связанные тесты
+
+**реализовано** · `204`
+
+- **Request:** path `material_id` (UUID)
+- **Response:** `204` без тела; каскадно уходят тесты, вопросы и варианты
+- **Ошибки:** `401`, `403`, `404`, `422`, `500`
+- **Комментарий:** файл удаляется best-effort после коммита (`unlink(missing_ok=True)`), отсутствие
+  файла удаление не ломает.
+
+### 4.6 `POST /materials/{material_id}/tests` — генерирует тест по тексту материала через GigaChat и сохраняет его
+
+**реализовано** · `201`
+
+- **Request:** тело необязательно, `TestCreateRequest` (см. §1)
+- **Response:** `201` → `TestOut`, статус `draft`, вопросы и варианты на месте
+- **Ошибки:** `400` — в PDF нет текста, `401`, `403`, `404` — материал чужой/нет файла, `409` — тест
+  уже создан, `422` — состав вне 1..20 или `options_count` вне 2..10, `500`, `502` — GigaChat недоступен
+  или нарушил состав (тест не сохраняется). Без `GIGACHAT_CREDENTIALS` — `502`.
+- **Комментарий:** `409` сейчас блокирует **любой** существующий тест (`get_by_material`); по change —
+  только `draft`/`published`, архивный не блокирует.
+
+## 5. Тесты (teacher, только свои)
+
+Жизненный цикл: `draft` --> `published` --> `archived`; удаление — из любого статуса.
+
+### 5.1 `GET /tests?material_id=&status=&limit=&offset=` — список своих тестов с фильтрами, чтобы видеть все тесты, а не только тест в карточке материала
+
+**план (change)** · `200`
+
+- **Request:** query `material_id` (UUID, опц.), `status` (`draft`|`published`|`archived`, опц.), `limit`, `offset`
+- **Response:** `200` → `TestListOut`, сортировка `created_at desc, id desc`, без `questions`
+- **Ошибки:** `401`, `403`, `422` — в т.ч. неизвестный `status`
+
+### 5.2 `GET /tests/{test_id}` — карточка теста с вопросами, вариантами и эталонами
+
+**план (change)** · `200`
+
+- **Request:** path `test_id` (UUID)
+- **Response:** `200` → `TestOut` (после change — с `material_id` и `created_at`)
+- **Ошибки:** `401`, `403`, `404` — нет или чужой
+
+### 5.3 `PATCH /tests/{test_id}` — переименовывает черновик перед публикацией
+
+**план (change)** · `200`
+
+- **Request:** JSON `TestUpdateRequest`: `title` 1–255, `extra="forbid"` — `generation_params` и прочее дают `422`
+- **Response:** `200` → `TestOut` с новым названием, статус остаётся `draft`
+- **Ошибки:** `401`, `403`, `404`, `409` — `published`/`archived`, `422`
+
+### 5.4 `POST /tests/{test_id}/publish` — публикует черновик: с этого момента тест неизменяем и его можно назначать
+
+**план (change)** · `200`
+
+- **Request:** без тела
+- **Response:** `200` → `TestOut` со `status: published`
+- **Ошибки:** `400` — нет ни одного вопроса (статус остаётся `draft`), `401`, `403`, `404`,
+  `409` — уже `published`/`archived`
+- **Комментарий:** обратного перехода `published` → `draft` нет.
+
+### 5.5 `POST /tests/{test_id}/archive` — уводит опубликованный тест в архив, освобождая материал для нового теста
+
+**план (change)** · `200`
+
+- **Request:** без тела
+- **Response:** `200` → `TestOut` со `status: archived`
+- **Ошибки:** `401`, `403`, `404`, `409` — статус `draft` или уже `archived`
+
+### 5.6 `DELETE /tests/{test_id}` — удаляет тест с вопросами и вариантами; материал и файл остаются
+
+**план (change)** · `204`
+
+- **Request:** path `test_id` (UUID)
+- **Response:** `204` без тела; после удаления карточка материала отдаёт `test: null`
+- **Ошибки:** `401`, `403`, `404`
+- **Комментарий:** удаление разрешено в любом статусе; `409` при наличии назначений отложен (блок 6).
+
+### 5.7 `POST /tests/{test_id}/generate` — перегенерирует вопросы черновика, заменяя их целиком
+
+**план (change)** · `200`
+
+- **Request:** без тела; состав берётся из `generation_params` (fallback 5/2/4), `title` не меняется
+- **Response:** `200` → `TestOut` с новыми вопросами и пересчитанными `generation_params`
+- **Ошибки:** `400` — нет текстового слоя, `401`, `403`, `404` — тест/материал/файл, `409` — не `draft`,
+  `500`, `502` — прежние вопросы остаются
+- **Комментарий:** `docs/API.md` описывает `202 {"status": "started", "generated": 0}`; change выбрал
+  синхронный `200` с телом теста — очереди и статуса `generating` нет.
+
+## 6. Вопросы (teacher) — план
+
+<!-- Собственных OpenSpec-артефактов нет; change tests-lifecycle-endpoints выносит редактирование вопросов в отдельный change. Контракты — из docs/API.md. -->
+
+### 6.1 `GET /tests/{test_id}/questions` — вопросы теста по порядку
+
+**план** · `200`
+
+- **Request:** path `test_id` (UUID)
+- **Response:** `200` → `QuestionOut[]` по `order_index`
+- **Ошибки:** `401`, `403`, `404`
+- **Комментарий:** похоже избыточен — те же вопросы уже в `GET /tests/{test_id}`.
+
+### 6.2 `POST /tests/{test_id}/questions` — добавляет вопрос в черновик: закрытый с вариантами или открытый с эталоном
+
+**план** · `201`
+
+- **Request:** JSON
+  - `type` — `closed` | `open`
+  - `text` — непустой str
+  - `points` — float, по умолчанию 1
+  - `order_index` — int, опционально (не передан — вопрос в конец)
+  - для `closed`: `options` — `[{text, is_correct, order_index}]`, минимум 2 варианта, ровно один `is_correct`
+  - для `open`: `reference_answer` — непустой str
+- **Response:** `201` → `QuestionOut`
+- **Ошибки:** `400` — у `closed` меньше двух вариантов или не ровно один `is_correct`, у `open` пустой
+  `reference_answer`; `401`, `403`, `404`, `409` — тест не `draft`, `422`
+
+### 6.3 `PATCH /questions/{question_id}` — правит текст, баллы или порядок существующего вопроса
+
+**план** · `200`
+
+- **Request:** JSON, все поля опциональны: `text`, `points`, `order_index`
+- **Response:** `200` → `QuestionOut`
+- **Ошибки:** `401`, `403`, `404`, `409` — тест не `draft`, `422`
+
+### 6.4 `DELETE /questions/{question_id}` — удаляет вопрос вместе с его вариантами
+
+**план** · `204`
+
+- **Request:** path `question_id` (UUID)
+- **Response:** `204` без тела
+- **Ошибки:** `401`, `403`, `404`, `409` — тест не `draft`
+
+### 6.5 `PUT /tests/{test_id}/questions/order` — задаёт порядок вопросов в тесте
+
+**план** · `200`
+
+- **Request:** JSON `{"question_ids": ["<uuid>", "<uuid>"]}`
+- **Response:** `200` → `QuestionOut[]` в новом порядке
+- **Ошибки:** `400` — набор не совпадает с вопросами теста, `401`, `403`, `404`, `409`
+- **Комментарий:** нужен ли `409` для `published` — в `docs/API.md` не сказано, но правило
+  «опубликованный тест неизменяем» требует.
+
+## 7. Назначения — план
+
+### 7.1 `POST /tests/{test_id}/assignments` — назначает опубликованный тест выбранным студентам
+
+**план** · `201`
+
+- **Request:** JSON `{"student_ids": ["<uuid>", "<uuid>"]}`
+- **Response:** `201` → `AssignmentOut[]`
+- **Ошибки:** `401`, `403`, `404`, `409` — часть студентов уже назначена
+- **Комментарий:** тело `409` («в ответе — какие именно») не описано: формат `detail` под расширение
+  не определён. Проверка «тест опубликован» в `docs/API.md` не заявлена.
+
+### 7.2 `GET /assignments?test_id=&student_id=&status=&limit=&offset=` — список назначений: teacher видит свои тесты, student — только свои
+
+**план** · `200`
+
+- **Request:** query `test_id`, `student_id`, `status`, `limit`, `offset`
+- **Response:** `200` → `{items: AssignmentOut[], total: int}`
+- **Ошибки:** `401`, `422`
+
+### 7.3 `GET /assignments/my` — мои назначения у студента, сразу с названием теста
+
+**план** · `200`
+
+- **Request:** тела и query нет
+- **Response:** `200` → `{items: (AssignmentOut + test_title: str)[], total: int}`, чтобы не делать второй запрос
+- **Ошибки:** `401`
+
+### 7.4 `DELETE /assignments/{assignment_id}` — отменяет назначение: тест перестаёт быть доступен студенту
+
+**план** · `204`
+
+- **Request:** path `assignment_id` (UUID)
+- **Response:** `204` без тела
+- **Ошибки:** `401`, `403`, `404`
+- **Комментарий:** `409` при уже начатой попытке в `docs/API.md` не описан.
+
+## 8. Прохождение теста (student) — план
+
+### 8.1 `POST /assignments/{assignment_id}/start` — начинает попытку; повторный вызов возвращает незавершённую
+
+**план** · `201` / `200`
+
+- **Request:** без тела
+- **Response:** `201` → `ResultOut` (новая попытка) или `200` → `ResultOut` (уже начатая)
+- **Ошибки:** `400` — тест не опубликован или попытка уже сдана, `403` — чужое назначение, `404`
+
+### 8.2 `GET /results/{result_id}` — состояние попытки: вопросы без правильных ответов плюс сохранённые ответы
+
+**план** · `200`
+
+- **Request:** path `result_id` (UUID)
+- **Response:** `200` → `{id, status, questions: QuestionOut[] без is_correct и reference_answer,
+  answers: [{question_id, selected_option_id?, answer_text?}]}`
+- **Ошибки:** `401`, `404` — нет или чужой
+- **Комментарий:** чужой результат — `403` или `404` (как у материалов) не зафиксировано; флаг
+  правильности раскрывается только после проверки.
+
+### 8.3 `PUT /results/{result_id}/answers/{question_id}` — сохраняет ответ на вопрос; повторный вызов перезаписывает
+
+**план** · `200`
+
+- **Request:** JSON по типу вопроса — `closed`: `{"selected_option_id": "<uuid>"}`;
+  `open`: `{"answer_text": "..."}`
+- **Response:** `200` → сохранённый ответ (та же схема, что в `answers`)
+- **Ошибки:** `400` — тип ответа не соответствует типу вопроса, `404`, `409` — попытка уже сдана, `422`
+- **Комментарий:** идемпотентность держится на уникальности `(result_id, question_id)`.
+
+### 8.4 `POST /results/{result_id}/submit` — завершает попытку и сразу проверяет закрытые вопросы
+
+**план** · `200`
+
+- **Request:** без тела
+- **Response:** `200` → `{id, status, auto_score, final_score}`; открытых нет → `status: graded` и
+  `final_score = auto_score`, есть → `status: auto_checked`, ждёт преподавателя
+- **Ошибки:** `401`, `404`, `409` — уже сдана
+- **Комментарий:** `400` при нуле сохранённых ответов в `docs/API.md` не описан.
+
+## 9. Проверка ответов
+
+### 9.1 `POST /answers/check` — проверяет список ответов по эталону через GigaChat, ничего не сохраняет
+
+**реализовано** · `200`
+
+- **Request:** JSON `CheckRequest`
+  - `answers` — `CheckItem[]`, 1..20:
+    - `question_id` — UUID
+    - `question` — непустой str
+    - `correct_answer` — непустой str
+    - `user_answer` — str, может быть пустым
+- **Response:** `200` → `CheckResponse`: те же элементы в исходном порядке + `is_correct`
+- **Ошибки:** `401`, `403`, `422`, `502` — GigaChat недоступен или вернул невалидный вердикт
+- **Комментарий:** один вызов модели на элемент — до 20 последовательных вызовов, `502` на первом
+  сбое прерывает весь запрос; эндпоинт stateless.
+
+### 9.2 `GET /results?test_id=&assignment_id=&status=&limit=&offset=` — попытки по своим тестам, чтобы видеть, что сдано и что ждёт проверки
+
+**план** · `200`
+
+- **Request:** query `test_id`, `assignment_id`, `status`, `limit`, `offset`
+- **Response:** `200` → `{items: ResultOut[], total: int}`, только по своим тестам
+- **Ошибки:** `401`, `403`, `422`
+
+### 9.3 `GET /results/{result_id}/answers` — ответы попытки с правильными вариантами, чтобы преподаватель проверил открытые
+
+**план** · `200`
+
+- **Request:** path `result_id` (UUID)
+- **Response:** `200` → `AnswerOut[]`, для teacher дополнительно правильные варианты/эталон
+- **Ошибки:** `401`, `403`, `404`
+- **Комментарий:** «с правильными вариантами» не определено: отдельные поля в `AnswerOut` или
+  вложенный `question`.
+
+### 9.4 `PATCH /answers/{answer_id}` — ставит оценку и комментарий преподавателя к ответу
+
+**план** · `200`
+
+- **Request:** JSON `{"teacher_score": 2.0, "teacher_comment": "..."}`
+- **Response:** `200` → `AnswerOut` с `teacher_score`, `teacher_comment`, `llm_score`, `llm_feedback`
+- **Ошибки:** `401`, `403`, `404`, `422`
+- **Комментарий:** проверка «вопрос открытый» и диапазон `teacher_score` не описаны — вероятно `400`.
+
+### 9.5 `POST /results/{result_id}/grade` — фиксирует итог: складывает автооценку с оценками преподавателя
+
+**план** · `200`
+
+- **Request:** без тела
+- **Response:** `200` → `{id, status: "graded", auto_score, final_score, graded_by, graded_at}`;
+  `final_score = auto_score + сумма(teacher_score)`, назначение переходит в `graded`
+- **Ошибки:** `400` — не все открытые ответы оценены, `401`, `403`, `404`
+
+## 10. Служебные
+
+### 10.1 `GET /health` — проверяет, что сервис жив и БД отвечает
+
+**план** · `200`
+
+- **Request:** без тела
+- **Response:** `200` → `{"status": "ok"}`
+- **Ошибки:** `503` при недоступной БД (в `docs/API.md` код не назван)
+- **Комментарий:** для мониторинга и healthcheck контейнера; контракт не зафиксирован в OpenSpec.
+
+## 11. Что проверить при валидации
+
+1. `TestOut`: добавлять ли `material_id`/`created_at` (change) — сейчас в ответе их нет.
+2. `points` у вопросов: всегда `1.0`; нужны ли баллы от модели и где они задаются.
+3. «Рубрики» из спек `materials`/`tests-lifecycle`: в коде нет ни таблицы, ни схемы, ни замены `reference_answer`.
+4. Порядок `400`/`409` у `POST /materials/{material_id}/tests` после ослабления правила `409`.
+5. Блок «план» (вопросы, назначения, прохождение, проверка, `/health`) — нет change-артефактов, нужен
+   отдельный `/openspec-propose` на каждый блок.
+6. `GET /users` — без него назначение теста не собрать: список студентов брать негде.
