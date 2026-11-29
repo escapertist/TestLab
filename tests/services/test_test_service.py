@@ -7,8 +7,9 @@ from sqlalchemy import func, select
 
 from testlab.config.app_config import settings
 from testlab.errors import ConflictError, LLMError, NotFoundError, PersistenceError
+from testlab.models.enums import TestStatus
 from testlab.models.material import Material
-from testlab.models.test import Test
+from testlab.models.test import Question, Test
 from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
 from testlab.services.material import MaterialService
@@ -105,20 +106,18 @@ async def test_counts_are_passed_to_model(session_maker, storage, fake_llm):
     assert fake_llm.counts == [(3, 1, 3)]
 
 
-async def test_second_generation_conflicts(session_maker, storage, fake_llm):
+async def test_second_generation_creates_another_test(session_maker, storage, fake_llm):
     async with session_maker() as session:
         uow = UnitOfWork(session)
         teacher = await create_user(uow)
         material = await upload_material(uow, storage, teacher.id)
         service = TestService(uow, storage, fake_llm)
+
         first = await generate(service, teacher.id, material.id)
+        second = await generate(service, teacher.id, material.id)
 
-        with pytest.raises(ConflictError, match="уже создан"):
-            await generate(service, teacher.id, material.id)
-
-        assert await count_tests(session) == 1
-        assert fake_llm.calls == [TEXT]
-    assert first.id
+        assert first.id != second.id
+        assert await count_tests(session) == 2
 
 
 async def test_foreign_material_is_not_found(session_maker, storage, fake_llm):
@@ -194,3 +193,146 @@ async def test_generation_params_report_actual_text_length(session_maker, storag
 
     assert test.generation_params["text_chars"] == 10
     assert test.generation_params["text_truncated"] is True
+
+
+async def count_questions(session) -> int:
+    return int(await session.scalar(select(func.count()).select_from(Question)) or 0)
+
+
+async def make_service(session, storage, fake_llm) -> tuple[TestService, str, str]:
+    uow = UnitOfWork(session)
+    teacher = await create_user(uow)
+    material = await upload_material(uow, storage, teacher.id)
+    return TestService(uow, storage, fake_llm), teacher.id, material.id
+
+
+async def test_update_title_of_draft(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+
+        updated = await service.update_title(teacher_id, test.id, "Новое название")
+
+        assert updated.title == "Новое название"
+        assert updated.status is TestStatus.draft
+        assert (await service.get_test(teacher_id, test.id)).title == "Новое название"
+
+
+async def test_update_title_of_published_conflicts(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id, title="Исходное")
+        await service.publish(teacher_id, test.id)
+
+        with pytest.raises(ConflictError, match="только для черновика"):
+            await service.update_title(teacher_id, test.id, "Другое")
+
+        assert (await service.get_test(teacher_id, test.id)).title == "Исходное"
+
+
+async def test_publish_then_archive_keeps_questions(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+
+        published = await service.publish(teacher_id, test.id)
+        assert published.status is TestStatus.published
+
+        with pytest.raises(ConflictError, match="только для черновика"):
+            await service.publish(teacher_id, test.id)
+
+        archived = await service.archive(teacher_id, test.id)
+        assert archived.status is TestStatus.archived
+        assert await count_questions(session) == 7
+
+        with pytest.raises(ConflictError, match="только для опубликованного"):
+            await service.archive(teacher_id, test.id)
+
+
+async def test_archive_requires_published(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+
+        with pytest.raises(ConflictError, match="только для опубликованного"):
+            await service.archive(teacher_id, test.id)
+
+
+async def test_restore_returns_draft_and_can_be_published(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+        await service.publish(teacher_id, test.id)
+        before = [(item.id, item.text, item.reference_answer) for item in test.questions]
+        await service.archive(teacher_id, test.id)
+
+        restored = await service.restore(teacher_id, test.id)
+
+        assert restored.status is TestStatus.draft
+        assert [(item.id, item.text, item.reference_answer) for item in restored.questions] == before
+        assert await count_questions(session) == 7
+        assert (await service.publish(teacher_id, test.id)).status is TestStatus.published
+
+
+async def test_restore_requires_archive(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+
+        with pytest.raises(ConflictError, match="только для теста в архиве"):
+            await service.restore(teacher_id, test.id)
+
+        await service.publish(teacher_id, test.id)
+        with pytest.raises(ConflictError, match="только для теста в архиве"):
+            await service.restore(teacher_id, test.id)
+
+
+async def test_delete_test_in_any_status(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+
+        draft = await generate(service, teacher_id, material_id)
+        await service.delete_test(teacher_id, draft.id)
+        with pytest.raises(NotFoundError, match="Тест не найден"):
+            await service.get_test(teacher_id, draft.id)
+
+        published = await generate(service, teacher_id, material_id)
+        await service.publish(teacher_id, published.id)
+        await service.delete_test(teacher_id, published.id)
+
+        archived = await generate(service, teacher_id, material_id)
+        await service.publish(teacher_id, archived.id)
+        await service.archive(teacher_id, archived.id)
+        await service.delete_test(teacher_id, archived.id)
+
+        assert await count_tests(session) == 0
+        assert await count_questions(session) == 0
+
+
+async def test_delete_foreign_test_is_not_found(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        uow = UnitOfWork(session)
+        owner = await create_user(uow, "owner")
+        stranger = await create_user(uow, "stranger")
+        material = await upload_material(uow, storage, owner.id)
+        service = TestService(uow, storage, fake_llm)
+        test = await generate(service, owner.id, material.id)
+
+        with pytest.raises(NotFoundError, match="Тест не найден"):
+            await service.delete_test(stranger.id, test.id)
+
+        assert await count_tests(session) == 1
+
+
+async def test_list_tests_passes_filters(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        draft = await generate(service, teacher_id, material_id)
+        published = await generate(service, teacher_id, material_id)
+        await service.publish(teacher_id, published.id)
+
+        items, total = await service.list_tests(teacher_id, material_id, TestStatus.published, limit=10, offset=0)
+
+        assert total == 1
+        assert [item.id for item in items] == [published.id]
+        assert draft.id != published.id

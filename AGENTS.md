@@ -15,8 +15,10 @@ You are a Python backend developer for this project. Reply briefly, focus on tec
 (`POST /materials`) validates it and persists the file plus the material row — no LLM call. A separate
 action (`POST /materials/{material_id}/tests`) reads the stored file, asks the LLM (GigaChat) for a
 test with the requested number of closed/open questions (default 5 + 2, at most 20) and persists it;
-the test comes back with questions, options, and reference answers. An existing test makes the action answer
-`409`, a model failure answers `502` and leaves no test. `POST /answers/check` checks a list of
+the test comes back with questions, options, and reference answers. A material may own several tests:
+each call creates another one, and a model failure answers `502` and leaves no test. Tests are managed
+through `/tests` (`GET` list and card, `PATCH` title, `publish`, `archive`, `restore`, `DELETE`);
+`draft` is the only editable status, `published` is immutable. `POST /answers/check` checks a list of
 answers against reference answers and adds `is_correct`.
 
 ## Architecture
@@ -68,18 +70,24 @@ Rules:
 - `src/testlab/infrastructure/` — `pdf.py` (`extract_text`), `storage.py` (`FileStorage` protocol with
   `save`/`read`/`delete`, `LocalFileStorage`).
 - `src/testlab/routers/` — `user.py` (`/auth`), `material.py` (`/materials`, five endpoints),
-  `test.py` (`POST /materials/{material_id}/tests`, tag `tests`), `answers.py` (`POST /answers/check`,
-  tag `answers`).
+  `test.py` (`POST /materials/{material_id}/tests` and the `/tests` lifecycle router, tag `tests`),
+  `answers.py` (`POST /answers/check`, tag `answers`).
 - `src/testlab/services/` — `user.py` (register/login/token), `auth.py` (token → user, role check),
   `material.py` (`upload_pdf`: validate → check text layer → save file and row; list/detail/file/delete),
-  `test.py` (`generate_for_material`: ownership → `409` → `FileStorage.read` → text → LLM → one commit),
+  `test.py` (`generate_for_material`: ownership → `FileStorage.read` → text → LLM → one commit;
+  `list_tests`/`get_test`/`update_title`/`publish`/`archive`/`restore`/`delete_test` manage the
+  lifecycle and never call the model),
   `answers.py` (`check_answers`: one model call per answer, list of verdicts).
-- `src/testlab/repositories/` — `uow.py` (`UnitOfWork`), `user.py`, `material.py`, `test.py`.
+- `src/testlab/repositories/` — `uow.py` (`UnitOfWork`), `user.py`, `material.py`, `test.py`
+  (`get_by_id_and_teacher`, `get_by_material` for the material card, `list_by_teacher` that leaves
+  questions unloaded, `delete`).
 - `src/testlab/models/` — `user.py`, `material.py`, `test.py`, `enums.py` (column enums:
   `UserRole`, `TestStatus`, `QuestionType`); `__init__.py` imports all models so
   `Base.metadata` is complete — keep it updated.
-- `src/testlab/schemas/` — `common.py` (`UtcDatetime` serializer), `user.py`, `material.py`,
-  `test.py` (`TestCreateRequest` with `closed_count`/`open_count`/`options_count`), `answers.py`
+- `src/testlab/schemas/` — `common.py` (`UtcDatetime` serializer), `user.py`,
+  `material.py` (`MaterialOut`/`MaterialDetailOut`/`MaterialListOut`), `test.py`
+  (`TestCreateRequest` with `closed_count`/`open_count`/`options_count`, `TestUpdateRequest`,
+  `TestListQuery`, `TestOut`/`TestSummaryOut`/`TestListOut`), `answers.py`
   (`CheckRequest`/`CheckResult`); Pydantic v2, `from_attributes=True` for ORM.
 - `src/testlab/dependencies/` — `uow.py` (`get_uow`), `user.py` (`get_user_service`), `auth.py`
   (`get_current_user`, `get_current_teacher`, `CurrentUser`, `CurrentTeacher`), `material.py`
@@ -127,9 +135,9 @@ SQLite enforces `ON DELETE CASCADE` only because the `begin` listener issues `PR
 ## Auth
 `POST /auth/register`, `POST /auth/login`, `GET /auth/me`. The token is the raw user id (a stand-in
 for JWT) sent as `Bearer`; `AuthService.authenticate` resolves it, `require_teacher` enforces the
-role. `/materials`, `POST /materials/{material_id}/tests` and `POST /answers/check` are role-guarded
-and material ownership
-is enforced in SQL (`teacher_id`), so a foreign material looks like a missing one (`404`).
+role. `/materials`, `/tests`, `POST /materials/{material_id}/tests` and `POST /answers/check` are
+role-guarded, and material ownership is enforced in SQL (`teacher_id`), so a foreign material looks
+like a missing one (`404`); a foreign test does the same.
 
 ## Commands
 Run from the repo root; `src` must be importable (editable/`uv sync` install).

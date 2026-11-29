@@ -88,15 +88,16 @@ async def test_title_from_body(client, teacher):
     assert response.json()["title"] == "Итоговый тест"
 
 
-async def test_second_call_conflicts(client, teacher):
+async def test_second_call_creates_another_test(client, teacher):
     material_id = await upload(client, teacher)
     first = await create_test(client, teacher["headers"], material_id)
 
     response = await create_test(client, teacher["headers"], material_id)
 
-    assert response.status_code == 409
+    assert response.status_code == 201, response.text
+    assert response.json()["id"] != first.json()["id"]
     detail = await client.get(f"/materials/{material_id}", headers=teacher["headers"])
-    assert detail.json()["test"]["id"] == first.json()["id"]
+    assert detail.json()["test"]["id"] == response.json()["id"]
 
 
 async def test_foreign_material_is_not_found(client, teacher, other_teacher):

@@ -8,7 +8,8 @@ from fastapi.responses import FileResponse
 
 from testlab.dependencies.auth import CurrentTeacher
 from testlab.dependencies.material import get_material_service
-from testlab.schemas.material import MaterialDetailOut, MaterialListOut, MaterialOut, TestOut
+from testlab.schemas.material import MaterialDetailOut, MaterialListOut, MaterialOut
+from testlab.schemas.test import TestOut
 from testlab.services.material import MaterialService
 
 router = APIRouter(prefix="/materials", tags=["materials"])
