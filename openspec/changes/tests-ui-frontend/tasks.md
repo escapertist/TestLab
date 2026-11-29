@@ -2,9 +2,9 @@
 
 ## 1. Вернуть фронтенд в рабочую ветку
 
-- [ ] 1.1 Смержить `T-5` в текущую ветку и убедиться, что `frontend/src`, `frontend/package.json`, `frontend/vite.config.ts`, `frontend/tsconfig.json` присутствуют, а `.gitignore` содержит `node_modules/`, `frontend/dist/`, `frontend/.npm-cache/`
-- [ ] 1.2 Снять с индекса `frontend/node_modules` и `frontend/.npm-cache` (`git rm -r --cached`), закоммитить и проверить, что `git status` не показывает эти пути ни как изменённые, ни как новые
-- [ ] 1.3 Выполнить `cmd /c "npm install --cache .npm-cache"` в `frontend/` и проверить, что `cmd /c "node_modules\.bin\vitest.cmd run"` проходит на исходном коде `T-5`
+- [x] 1.1 Смержить `T-5` в текущую ветку и убедиться, что `frontend/src`, `frontend/package.json`, `frontend/vite.config.ts`, `frontend/tsconfig.json` присутствуют, а `.gitignore` содержит `node_modules/`, `frontend/dist/`, `frontend/.npm-cache/`
+- [x] 1.2 Снять с индекса `frontend/node_modules` и `frontend/.npm-cache` (`git rm -r --cached`), закоммитить и проверить, что `git status` не показывает эти пути ни как изменённые, ни как новые
+- [x] 1.3 Проверить исходное состояние фронтенда после мержа: `cmd /c "node_modules\.bin\tsc.cmd --noEmit"` и `cmd /c "node_modules\.bin\vitest.cmd run"` проходят без правок (13 файлов, 59 тестов); `npm install` нужен только если зависимости не резолвятся
 
 ## 2. Слой запросов и типы под новые эндпоинты
 
@@ -40,4 +40,4 @@
 ## Workflow follow-up
 
 - Заархивировать change после выполнения задач и проверки спеки.
-- Проверить, что архивированная capability `tests-ui` попала в `openspec/specs/tests-ui/spec.md`.
+- Проверить, что архивированная delta попала в `openspec/specs/web-ui/spec.md` и в ней 13 требований.
