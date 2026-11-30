@@ -5,10 +5,19 @@ import { describe, expect, it, vi } from "vitest";
 import type { AssignmentOut, CheckItemRequest, MaterialOut } from "./api/types";
 import {
   assignmentItem,
+  attemptClosedQuestion,
+  attemptDetail,
+  attemptId,
+  attemptOpenQuestion,
   loginResponse,
   material,
+  myAssignment,
   secondAssignmentItem,
+  startedAttempt,
   studentList,
+  studentUser,
+  submittedAttempt,
+  submittedAttemptDetail,
   teacherUser,
   testExample,
   testSummary,
@@ -77,7 +86,7 @@ describe("сценарий преподавателя целиком", () => {
       new File(["%PDF-1.4"], material.filename, { type: "application/pdf" }),
     );
     await user.click(screen.getByRole("button", { name: "Загрузить" }));
-    await user.click(await screen.findByRole("link", { name: material.title }));
+    await user.click(await screen.findByRole("link", { name: `Открыть материал «${material.title}»` }));
 
     await user.click(await screen.findByRole("button", { name: "Добавить тест" }));
     const generation = screen.getByRole("dialog", { name: "Генерация теста" });
@@ -87,7 +96,7 @@ describe("сценарий преподавателя целиком", () => {
     await user.click(screen.getByRole("button", { name: "Скачать PDF" }));
     expect(downloadName).toBe(material.filename);
 
-    await user.click(screen.getByRole("link", { name: "Открыть" }));
+    await user.click(screen.getByRole("link", { name: new RegExp(testExample.title) }));
     expect(await screen.findByText("Что такое первичный ключ?")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Проверка ответов" }));
@@ -159,5 +168,81 @@ describe("сценарий назначения теста", () => {
       expect(screen.queryByText("Петров Иван")).not.toBeInTheDocument();
     });
     expect(screen.getByText("Сидоров Пётр")).toBeInTheDocument();
+  });
+});
+
+describe("сценарий прохождения теста студентом", () => {
+  it("начинает попытку, отвечает, сдаёт и видит её в списке", async () => {
+    const user = userEvent.setup();
+    seedUser("student");
+    const attemptPath = `/api/results/${attemptId}`;
+    let started = false;
+    let submitted = false;
+
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": () => ({
+          body: {
+            items: [
+              {
+                ...myAssignment,
+                result_id: started ? attemptId : null,
+                result_status: started ? (submitted ? "auto_checked" : "in_progress") : null,
+              },
+            ],
+            total: 1,
+          },
+        }),
+        [`POST /api/assignments/${myAssignment.id}/start`]: () => {
+          started = true;
+          return { status: 201, body: startedAttempt };
+        },
+        [`GET ${attemptPath}`]: () => ({ body: submitted ? submittedAttemptDetail : attemptDetail }),
+        [`PUT ${attemptPath}/answers/${attemptClosedQuestion.id}`]: () => ({
+          body: {
+            question_id: attemptClosedQuestion.id,
+            selected_option_id: attemptClosedQuestion.options[0].id,
+            answer_text: null,
+          },
+        }),
+        [`PUT ${attemptPath}/answers/${attemptOpenQuestion.id}`]: () => ({
+          body: {
+            question_id: attemptOpenQuestion.id,
+            selected_option_id: null,
+            answer_text: "Мой ответ",
+          },
+        }),
+        [`POST ${attemptPath}/submit`]: () => {
+          submitted = true;
+          return { body: submittedAttempt };
+        },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+
+    await user.click(await screen.findByRole("button", { name: "Начать" }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: attemptDetail.test_title }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: attemptClosedQuestion.options[0].text }));
+    await user.type(screen.getByRole("textbox", { name: "Ответ на вопрос 2" }), "Мой ответ");
+    await user.tab();
+
+    expect(await screen.findByText("Отвечено 2 из 2")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Завершить тест" }));
+    await user.click(await screen.findByRole("button", { name: "Завершить" }));
+
+    expect(await screen.findByText("Тест завершён")).toBeInTheDocument();
+    expect(
+      screen.getByText("Ответы сохранены. Баллы будут выставлены после проверки преподавателем."),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "Тесты" }));
+
+    expect(await screen.findByRole("link", { name: "Просмотреть ответы" })).toBeInTheDocument();
   });
 });

@@ -58,9 +58,20 @@ async def test_list_returns_own_tests(client, teacher):
     assert body["total"] == 2
     assert len(body["items"]) == 2
     item = body["items"][0]
-    assert set(item) == {"id", "material_id", "title", "status", "created_at"}
+    assert set(item) == {"id", "material_id", "material_title", "title", "status", "created_at"}
     assert item["material_id"] == material_id
+    assert item["material_title"] == "Лекция 1"
     assert item["created_at"].endswith("Z")
+
+
+async def test_test_card_reports_material_title(client, teacher):
+    material_id = await make_material(client, teacher)
+    created = await make_test(client, teacher, material_id)
+
+    response = await client.get(f"/tests/{created['id']}", headers=teacher["headers"])
+
+    assert response.status_code == 200
+    assert response.json()["material_title"] == "Лекция 1"
 
 
 async def test_list_is_empty_without_tests(client, teacher):

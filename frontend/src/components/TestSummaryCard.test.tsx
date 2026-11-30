@@ -18,7 +18,26 @@ describe("TestSummaryCard", () => {
     expect(screen.getByText(testSummary.title)).toBeInTheDocument();
     expect(screen.getByText("черновик")).toBeInTheDocument();
     expect(screen.getByText(/создан/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Открыть" })).toHaveAttribute("href", `/tests/${testSummary.id}`);
+    // Вся карточка — одна ссылка, поэтому её имя включает название теста.
+    expect(screen.getByRole("link", { name: new RegExp(testSummary.title) })).toHaveAttribute(
+      "href",
+      `/tests/${testSummary.id}`,
+    );
+  });
+
+  it("кликабельна целиком: ссылка охватывает содержимое карточки", () => {
+    render(
+      <MemoryRouter>
+        <ul>
+          <TestSummaryCard test={testSummary} showMaterial />
+        </ul>
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: new RegExp(testSummary.title) });
+    expect(link).toContainElement(screen.getByText(testSummary.title));
+    expect(link).toContainElement(screen.getByText(`Тест по материалу «${testSummary.material_title}»`));
+    expect(link).toContainElement(screen.getByText("черновик"));
   });
 
   it("не показывает вопросы теста", () => {

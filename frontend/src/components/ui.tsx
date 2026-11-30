@@ -152,6 +152,8 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   pending,
+  pendingLabel = "Удаляем…",
+  variant = "danger",
   onConfirm,
   onCancel,
 }: {
@@ -160,6 +162,8 @@ export function ConfirmDialog({
   description: ReactNode;
   confirmLabel: string;
   pending?: boolean;
+  pendingLabel?: string;
+  variant?: ButtonVariant;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -174,8 +178,8 @@ export function ConfirmDialog({
           <Button variant="secondary" onClick={onCancel}>
             Отмена
           </Button>
-          <Button variant="danger" onClick={onConfirm} disabled={pending}>
-            {pending ? "Удаляем…" : confirmLabel}
+          <Button variant={variant} onClick={onConfirm} disabled={pending}>
+            {pending ? pendingLabel : confirmLabel}
           </Button>
         </div>
       </div>

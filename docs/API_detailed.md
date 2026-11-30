@@ -70,6 +70,8 @@
 ### `TestOut`
 
 - `id` — UUID
+- `material_id` — UUID
+- `material_title` — str: название материала, по которому сгенерирован тест
 - `title` — str
 - `status` — `draft` | `published` | `archived`
 - `generation_params` — объект: `model`, `closed_count`, `open_count`, `options_count`, `text_chars`, `text_truncated`
@@ -83,6 +85,7 @@
 
 - `id` — UUID
 - `material_id` — UUID
+- `material_title` — str
 - `title` — str
 - `status` — `draft` | `published` | `archived`
 - `created_at` — datetime
@@ -399,7 +402,9 @@
   убыванию, затем `id` по убыванию
 - **Ошибки:** `401`, `403` — роль не `student`
 - **Комментарий:** отбор по `student_id` из токена, поэтому чужие назначения не попадают в ответ.
-  Назначение на архивный тест остаётся в списке с `test_status: archived`.
+  Назначение на архивный тест остаётся в списке с `test_status: archived`. `result_id` и
+  `result_status` заполнены, если попытка начата: клиент различает «не начата», «в процессе» и
+  «сдана», а сданную попытку открывает по `result_id`, не вызывая `start`.
 
 ### 7.4 `DELETE /assignments/{assignment_id}` — отменяет назначение
 
@@ -426,6 +431,8 @@
 - `test_title` — str
 - `test_status` — `draft` | `published` | `archived`
 - `created_at` — datetime
+- `result_id` — UUID | null, попытки нет — `null`
+- `result_status` — `in_progress` | `auto_checked` | `graded` | null
 
 ## 8. Прохождение теста (student) — реализовано
 
@@ -475,12 +482,13 @@
 **реализовано** · `200`
 
 - **Request:** без тела
-- **Response:** `200` → `ResultOut`; открытых нет → `status: graded` и `final_score = auto_score`, есть
-  → `status: auto_checked`, ждёт преподавателя
+- **Response:** `200` → `ResultOut`; `status: auto_checked` всегда, `final_score: null` — итог
+  выставляет преподаватель, в том числе когда открытых вопросов нет
 - **Ошибки:** `401`, `403`, `404`, `409` — уже сдана
 - **Комментарий:** `auto_score` — сумма `points` закрытых вопросов с верным вариантом, вопрос без
   ответа даёт `0`; модель не вызывается, поэтому сдача не зависит от GigaChat. Пустая попытка
-  разрешена: `auto_score = 0`. Проверка открытых ответов человеком — раздел 9 (план).
+  разрешена: `auto_score = 0`. `graded` и `final_score` появляются только после проверки
+  преподавателем — раздел 9 (план).
 
 ## 9. Проверка ответов
 

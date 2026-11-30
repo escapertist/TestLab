@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from testlab.models.enums import TestStatus
+from testlab.models.enums import ResultStatus, TestStatus
 from testlab.schemas.common import UtcDatetime
 from testlab.schemas.user import UserSummaryOut
 
@@ -34,13 +34,15 @@ class AssignmentListOut(BaseModel):
 
 
 class MyAssignmentOut(BaseModel):
-    """Назначение глазами студента: название и статус теста сразу в элементе."""
+    """Назначение глазами студента: название, статус теста и состояние попытки."""
 
     id: UUID
     test_id: UUID
     test_title: str
     test_status: TestStatus
     created_at: UtcDatetime
+    result_id: UUID | None = None
+    result_status: ResultStatus | None = None
 
 
 class MyAssignmentListOut(BaseModel):

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from testlab.database import Base
 from testlab.models.enums import QuestionType, TestStatus
+from testlab.models.material import Material
 
 
 class Test(Base):
@@ -32,12 +33,18 @@ class Test(Base):
         nullable=False,
     )
 
+    material: Mapped[Material] = relationship(lazy="selectin")
     questions: Mapped[list[Question]] = relationship(
         back_populates="test",
         cascade="all, delete-orphan",
         lazy="selectin",
         order_by="Question.order_index",
     )
+
+    @property
+    def material_title(self) -> str:
+        """Название материала: тесты разных материалов могут называться одинаково."""
+        return self.material.title
 
 
 class Question(Base):

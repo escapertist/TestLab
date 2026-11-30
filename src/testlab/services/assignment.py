@@ -1,8 +1,11 @@
 """Бизнес-логика назначения теста студентам."""
 
+from dataclasses import dataclass
+
 from testlab.errors import AssignmentValidationError, ConflictError, NotFoundError, PersistenceError
 from testlab.models.assignment import Assignment
 from testlab.models.enums import ResultStatus, TestStatus, UserRole
+from testlab.models.result import Result
 from testlab.models.test import Test
 from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
@@ -12,6 +15,13 @@ UNKNOWN_STUDENT_MESSAGE = "Некоторые студенты не найден
 NOT_STUDENT_MESSAGE = "Назначить тест можно только студенту"
 SUBMITTED_ATTEMPT_MESSAGE = "Студент уже сдал попытку: отменить назначение нельзя"
 
+
+@dataclass(frozen=True, slots=True)
+class StudentAssignment:
+    """Назначение глазами студента: вместе с попыткой, если она уже начата."""
+
+    assignment: Assignment
+    result: Result | None
 
 
 class AssignmentService:
@@ -47,8 +57,11 @@ class AssignmentService:
         await self._require_test(teacher_id, test_id)
         return await self.uow.assignments.list_by_test(test_id)
 
-    async def list_for_student(self, student_id: str) -> list[Assignment]:
-        return await self.uow.assignments.list_by_student(student_id)
+    async def list_for_student(self, student_id: str) -> list[StudentAssignment]:
+        """Назначения вместе с попытками: попытки читаются одним запросом на пачку."""
+        assignments = await self.uow.assignments.list_by_student(student_id)
+        results = await self.uow.results.list_by_assignment_ids([item.id for item in assignments])
+        return [StudentAssignment(item, results.get(item.id)) for item in assignments]
 
     async def cancel(self, teacher_id: str, assignment_id: str) -> None:
         assignment = await self.uow.assignments.get_with_owner(assignment_id, teacher_id)

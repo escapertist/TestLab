@@ -27,9 +27,49 @@ describe("страница материалов", () => {
 
     const screen = renderApp(["/materials"]);
 
-    expect(await screen.findByRole("link", { name: material.title })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: `Открыть материал «${material.title}»` })).toBeInTheDocument();
     expect(screen.getByText(material.filename)).toBeInTheDocument();
     expect(screen.getByText("Всего материалов: 1")).toBeInTheDocument();
+  });
+
+  it("открывает карточку материала кликом по любой области карточки", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        "GET /api/materials": { body: { items: [material], total: 1 } },
+        [`GET /api/materials/${material.id}`]: { body: { ...material, test: null } },
+        "GET /api/tests": { body: { items: [], total: 0 } },
+      },
+    });
+
+    const screen = renderApp(["/materials"]);
+    const cardLink = await screen.findByRole("link", { name: `Открыть материал «${material.title}»` });
+
+    // Ссылка наложена на карточку: клик в любом месте ведёт в карточку материала.
+    expect(cardLink).toHaveClass("absolute", "inset-0");
+    await user.click(cardLink);
+
+    expect(await screen.findByRole("heading", { level: 1, name: material.title })).toBeInTheDocument();
+    expect(calls.some((call) => call.url === `/api/materials/${material.id}`)).toBe(true);
+  });
+
+  it("не открывает карточку при нажатии на удаление", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        "GET /api/materials": { body: { items: [material], total: 1 } },
+      },
+    });
+
+    const screen = renderApp(["/materials"]);
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(calls.some((call) => call.url === `/api/materials/${material.id}`)).toBe(false);
   });
 
   it("показывает пустое состояние", async () => {
@@ -67,7 +107,7 @@ describe("страница материалов", () => {
 
     await user.click(screen.getByRole("button", { name: "Повторить" }));
 
-    expect(await screen.findByRole("link", { name: material.title })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: `Открыть материал «${material.title}»` })).toBeInTheDocument();
   });
 
   it("перенаправляет студента на его назначения", async () => {
@@ -81,7 +121,7 @@ describe("страница материалов", () => {
 
     const screen = renderApp(["/materials"]);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Мои назначения" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Тесты" })).toBeInTheDocument();
     expect(calls.some((call) => call.url.includes("/materials"))).toBe(false);
   });
 
@@ -132,7 +172,7 @@ describe("страница материалов", () => {
     );
     await user.click(screen.getByRole("button", { name: "Загрузить" }));
 
-    expect(await screen.findByRole("link", { name: material.title })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: `Открыть материал «${material.title}»` })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const post = calls.find((call) => call.method === "POST");
     expect((post?.init.body as FormData).get("title")).toBe("Лекция 3");

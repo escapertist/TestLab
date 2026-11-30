@@ -27,6 +27,15 @@ class ResultRepository:
         )
         return result.scalar_one_or_none()
 
+    async def list_by_assignment_ids(self, assignment_ids: list[str]) -> dict[str, Result]:
+        """Попытки пачки назначений одним запросом: по строке на назначение."""
+        if not assignment_ids:
+            return {}
+        found = await self.session.execute(
+            select(Result).where(Result.assignment_id.in_(assignment_ids))
+        )
+        return {result.assignment_id: result for result in found.scalars().all()}
+
     async def get_for_student(self, result_id: str, student_id: str) -> Result | None:
         """Попытка вместе с назначением: владелец проверяется через назначение."""
         result = await self.session.execute(

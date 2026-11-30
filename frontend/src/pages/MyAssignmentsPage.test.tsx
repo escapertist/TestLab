@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
 
-import { myAssignmentList, studentUser, teacherUser } from "../test/fixtures";
+import {
+  attemptDetail,
+  continuedAssignment,
+  myAssignment,
+  myAssignmentList,
+  myAssignmentsInThreeStates,
+  startedAttempt,
+  studentUser,
+  submittedAssignment,
+  teacherUser,
+} from "../test/fixtures";
 import { mockApi } from "../test/mockApi";
 import { renderApp, seedUser } from "../test/renderApp";
 
@@ -16,13 +27,13 @@ describe("страница назначений студента", () => {
 
     const screen = renderApp(["/assignments"]);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Мои назначения" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Тесты" })).toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { level: 2, name: myAssignmentList.items[0].test_title }),
     ).toBeInTheDocument();
-    expect(screen.getByText("опубликован")).toBeInTheDocument();
+    expect(screen.queryByText("опубликован")).not.toBeInTheDocument();
     expect(screen.getByText(/выдан /)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Мои назначения" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Тесты" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Материалы" })).not.toBeInTheDocument();
   });
 
@@ -53,6 +64,89 @@ describe("страница назначений студента", () => {
 
     expect(await screen.findByRole("heading", { name: "Недостаточно прав" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Материалы" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Мои назначения" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Тесты" })).toHaveAttribute("href", "/tests");
+  });
+
+  it("показывает действие по состоянию попытки", async () => {
+    seedUser("student");
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentsInThreeStates },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+
+    expect(await screen.findByRole("heading", { level: 2, name: myAssignment.test_title })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Начать" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Продолжить" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Просмотреть ответы" }),
+    ).toHaveAttribute("href", `/results/${submittedAssignment.result_id}`);
+    expect(screen.getByRole("heading", { level: 2, name: continuedAssignment.test_title })).toBeInTheDocument();
+    expect(screen.queryByText(/следующем обновлении/)).not.toBeInTheDocument();
+  });
+
+  it("начинает попытку и открывает её экран", async () => {
+    seedUser("student");
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentList },
+        [`POST /api/assignments/${myAssignment.id}/start`]: { status: 201, body: startedAttempt },
+        [`GET /api/results/${startedAttempt.id}`]: { body: attemptDetail },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Начать" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: attemptDetail.test_title })).toBeInTheDocument();
+    expect(calls.some((call) => call.url === `/api/assignments/${myAssignment.id}/start`)).toBe(true);
+  });
+
+  it("открывает сданную попытку без вызова start", async () => {
+    seedUser("student");
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentsInThreeStates },
+        [`GET /api/results/${submittedAssignment.result_id}`]: { body: attemptDetail },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("link", { name: "Просмотреть ответы" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: attemptDetail.test_title })).toBeInTheDocument();
+    expect(calls.some((call) => call.url.endsWith("/start"))).toBe(false);
+  });
+
+  it("показывает ответ сервера и обновляет список при 404", async () => {
+    seedUser("student");
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentList },
+        [`POST /api/assignments/${myAssignment.id}/start`]: {
+          status: 404,
+          body: { detail: "Назначение не найдено" },
+        },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Начать" }));
+
+    expect(await screen.findByText("Назначение не найдено")).toBeInTheDocument();
+    const reads = calls.filter((call) => call.url === "/api/assignments/my");
+    expect(reads.length).toBeGreaterThanOrEqual(2);
   });
 });

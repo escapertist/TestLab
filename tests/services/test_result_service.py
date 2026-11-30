@@ -249,7 +249,7 @@ async def test_submit_checks_closed_questions_and_waits_for_teacher(session):
     assert answers[second.id].is_correct_auto is False
 
 
-async def test_submit_without_open_questions_is_graded(session):
+async def test_submit_without_open_questions_waits_for_teacher(session):
     _, service, student, _, assignment_id, test = await seed(session, [closed_question(1, 2)])
     result = (await service.start(student.id, assignment_id)).result
     question = test.questions[0]
@@ -259,9 +259,9 @@ async def test_submit_without_open_questions_is_graded(session):
 
     submitted = await service.submit(student.id, result.id)
 
-    assert submitted.result.status is ResultStatus.graded
+    assert submitted.result.status is ResultStatus.auto_checked
     assert submitted.result.auto_score == 2.0
-    assert submitted.result.final_score == 2.0
+    assert submitted.result.final_score is None
 
 
 async def test_submit_of_empty_attempt_scores_zero(session):
