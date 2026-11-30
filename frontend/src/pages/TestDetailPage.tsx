@@ -3,8 +3,10 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { ApiError } from "../api/http";
+import { deleteQuestion, MAX_QUESTIONS } from "../api/questions";
 import { archiveTest, deleteTest, getTest, publishTest, renameTest, restoreTest } from "../api/tests";
-import type { TestOut } from "../api/types";
+import type { QuestionOut, TestOut } from "../api/types";
+import { QuestionDialog } from "../components/QuestionDialog";
 import { TestCard } from "../components/TestCard";
 import { Alert, Button, Card, ConfirmDialog, Field, Input } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
@@ -30,6 +32,8 @@ export function TestDetailPage() {
   const queryClient = useQueryClient();
   const [draftTitle, setDraftTitle] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editor, setEditor] = useState<{ question: QuestionOut | null } | null>(null);
+  const [questionToDelete, setQuestionToDelete] = useState<QuestionOut | null>(null);
 
   const testQuery = useQuery({
     queryKey: ["test", testId],
@@ -83,9 +87,48 @@ export function TestDetailPage() {
     },
   });
 
+  const applyQuestion = (saved: QuestionOut) => {
+    queryClient.setQueryData<TestOut>(["test", testId], (current) => {
+      if (!current) {
+        return current;
+      }
+      const known = current.questions.some((question) => question.id === saved.id);
+      const questions = known
+        ? current.questions.map((question) => (question.id === saved.id ? saved : question))
+        : [...current.questions, saved];
+      return { ...current, questions };
+    });
+    setEditor(null);
+  };
+
+  const deleteQuestionMutation = useMutation({
+    mutationFn: ({ questionId, cascade }: { questionId: string; cascade: boolean }) =>
+      deleteQuestion(questionId, cascade),
+    onSuccess: (result, variables) => {
+      setQuestionToDelete(null);
+      if (result.test_deleted) {
+        queryClient.invalidateQueries({ queryKey: ["tests"] });
+        queryClient.invalidateQueries({ queryKey: ["material", materialId] });
+        queryClient.removeQueries({ queryKey: ["test", testId] });
+        navigate(`/materials/${materialId}`, { replace: true });
+        return;
+      }
+      queryClient.setQueryData<TestOut>(["test", testId], (current) =>
+        current
+          ? { ...current, questions: current.questions.filter((question) => question.id !== variables.questionId) }
+          : current,
+      );
+    },
+    onError: () => {
+      setQuestionToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ["test", testId] });
+    },
+  });
+
   const statusError = useApiError(statusMutation.error);
   const renameError = useApiError(renameMutation.error);
   const deleteError = useApiError(deleteMutation.error);
+  const deleteQuestionError = useApiError(deleteQuestionMutation.error);
 
   if (testQuery.error instanceof ApiError && testQuery.error.status === 404) {
     return (
@@ -135,6 +178,8 @@ export function TestDetailPage() {
   }
 
   const isDraft = test.status === "draft";
+  const limitReached = test.questions.length >= MAX_QUESTIONS;
+  const isLastQuestion = test.questions.length === 1;
   const editingTitle = draftTitle ?? test.title;
 
   const handleRename = (event: FormEvent) => {
@@ -219,7 +264,61 @@ export function TestDetailPage() {
         </Card>
       )}
 
-      <TestCard test={test} caption={`создан ${formatDateTime(test.created_at)}`} />
+      <TestCard
+        test={test}
+        caption={`создан ${formatDateTime(test.created_at)}`}
+        onEditQuestion={isDraft ? (question) => setEditor({ question }) : undefined}
+        onDeleteQuestion={isDraft ? setQuestionToDelete : undefined}
+      />
+
+      {deleteQuestionMutation.isError && (
+        <Alert title={deleteQuestionError.title}>{deleteQuestionError.message}</Alert>
+      )}
+
+      {isDraft && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={limitReached} onClick={() => setEditor({ question: null })}>
+            <span aria-hidden="true">+</span>
+            Добавить вопрос
+          </Button>
+          {limitReached && (
+            <p className="text-xs text-slate-500">
+              В тесте уже {MAX_QUESTIONS} вопросов — больше добавить нельзя.
+            </p>
+          )}
+        </div>
+      )}
+
+      {editor && (
+        <QuestionDialog
+          testId={testId}
+          question={editor.question}
+          onSaved={applyQuestion}
+          onClose={() => setEditor(null)}
+        />
+      )}
+
+      {questionToDelete && (
+        <ConfirmDialog
+          open
+          title="Удаление вопроса"
+          description={
+            isLastQuestion ? (
+              <>
+                Вопрос «{questionToDelete.text}» последний: тест будет удалён вместе с ним, материал останется.
+              </>
+            ) : (
+              <>Вопрос «{questionToDelete.text}» будет удалён без возможности восстановления.</>
+            )
+          }
+          confirmLabel={isLastQuestion ? "Удалить тест" : "Удалить"}
+          pending={deleteQuestionMutation.isPending}
+          onConfirm={() =>
+            deleteQuestionMutation.mutate({ questionId: questionToDelete.id, cascade: isLastQuestion })
+          }
+          onCancel={() => setQuestionToDelete(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteOpen}

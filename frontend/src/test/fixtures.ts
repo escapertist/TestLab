@@ -2,6 +2,7 @@ import type {
   LoginResponse,
   MaterialDetailOut,
   MaterialOut,
+  QuestionDeletedOut,
   QuestionOut,
   TestListOut,
   TestOut,
@@ -56,11 +57,27 @@ export const openQuestion: QuestionOut = {
   id: "77777777-7777-7777-7777-777777777777",
   type: "open",
   text: "Объясните разницу между INNER и LEFT JOIN",
-  points: 3,
+  points: 1,
   order_index: 2,
   reference_answer: "INNER возвращает только совпадения, LEFT — все строки левой таблицы",
   options: [],
 };
+
+export const addedQuestion: QuestionOut = {
+  id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  type: "closed",
+  text: "Что такое транзакция?",
+  points: 1,
+  order_index: 3,
+  reference_answer: null,
+  options: [
+    { id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", text: "Набор операций целиком", is_correct: true, order_index: 1 },
+    { id: "cccccccc-cccc-cccc-cccc-cccccccccccc", text: "Одна строка таблицы", is_correct: false, order_index: 2 },
+  ],
+};
+
+export const questionDeleted: QuestionDeletedOut = { test_deleted: false };
+export const questionDeletedWithTest: QuestionDeletedOut = { test_deleted: true };
 
 export const testExample: TestOut = {
   id: "88888888-8888-8888-8888-888888888888",
