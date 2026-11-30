@@ -37,6 +37,10 @@ class MaterialValidationError(DomainError):
     pass
 
 
+class QuestionValidationError(DomainError):
+    """Состав вопроса нарушает правила предметной области."""
+
+
 class UploadTooLargeError(DomainError):
     pass
 
@@ -61,6 +65,7 @@ _STATUS_BY_ERROR: dict[type[Exception], int] = {
     ConflictError: 409,
     UserAlreadyExistsError: 400,
     MaterialValidationError: 400,
+    QuestionValidationError: 400,
     UploadTooLargeError: 413,
     LLMError: 502,
     PersistenceError: 500,

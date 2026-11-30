@@ -61,6 +61,53 @@ class QuestionOut(BaseModel):
     options: list[ClosedOptionOut] = Field(default_factory=list)
 
 
+class QuestionOptionInput(BaseModel):
+    """Вариант закрытого вопроса во входных данных."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1)
+    is_correct: bool
+    order_index: int | None = Field(
+        default=None,
+        ge=1,
+        description="Не используется: порядок вариантов задаётся порядком в списке",
+    )
+
+
+class QuestionCreateRequest(BaseModel):
+    """Ручное добавление вопроса в черновик."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: QuestionType
+    text: str = Field(min_length=1)
+    options: list[QuestionOptionInput] | None = Field(default=None, description="Только для closed")
+    reference_answer: str | None = Field(default=None, description="Только для open")
+
+
+class QuestionUpdateRequest(BaseModel):
+    """Правка вопроса: непереданные поля не меняются, порядок и баллы неизменяемы."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str | None = Field(default=None, min_length=1)
+    options: list[QuestionOptionInput] | None = Field(default=None, description="Только для closed, замена целиком")
+    reference_answer: str | None = Field(default=None, description="Только для open")
+
+    @model_validator(mode="after")
+    def _require_changes(self) -> Self:
+        if not any(getattr(self, name) is not None for name in self.model_fields_set):
+            raise ValueError("нужно передать хотя бы одно поле")
+        return self
+
+
+class QuestionDeletedOut(BaseModel):
+    """Итог удаления вопроса: удалён ли тест вместе с ним."""
+
+    test_deleted: bool
+
+
 class TestOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

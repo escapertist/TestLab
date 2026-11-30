@@ -75,5 +75,25 @@ class TestRepository:
         await self.session.flush()
 
 
+class QuestionRepository:
+    """Вопрос отдельно от теста: правка идёт по id вопроса, владелец — через тест."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def get_with_owner(self, question_id: str, teacher_id: str) -> Question | None:
+        result = await self.session.execute(
+            select(Question)
+            .join(Test, Question.test_id == Test.id)
+            .where(Question.id == question_id, Test.teacher_id == teacher_id)
+            .options(selectinload(Question.options), selectinload(Question.test))
+        )
+        return result.scalar_one_or_none()
+
+    async def delete(self, question: Question) -> None:
+        await self.session.delete(question)
+        await self.session.flush()
+
+
 def _with_questions():
     return (selectinload(Test.questions).selectinload(Question.options),)
