@@ -5,7 +5,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from testlab.dependencies.material import get_file_storage
-from testlab.errors import ConflictError, LLMError, PersistenceError, register_exception_handlers
+from testlab.errors import (
+    ConflictError,
+    LLMError,
+    PersistenceError,
+    QuestionValidationError,
+    register_exception_handlers,
+)
 from tests.helpers import create_test, register, upload_material
 
 
@@ -38,6 +44,21 @@ def test_conflict_error_maps_to_409():
 
     assert response.status_code == 409
     assert response.json()["detail"] == "Тест для материала уже создан"
+
+
+def test_question_validation_error_maps_to_400():
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/question")
+    async def question() -> None:
+        raise QuestionValidationError("У закрытого вопроса должен быть ровно один верный вариант")
+
+    with TestClient(app) as client:
+        response = client.get("/question")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "У закрытого вопроса должен быть ровно один верный вариант"
 
 
 async def test_persistence_error_maps_to_500(app, client, teacher):
