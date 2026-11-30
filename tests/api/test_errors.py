@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from testlab.dependencies.material import get_file_storage
 from testlab.errors import (
+    AnswerValidationError,
     AssignmentValidationError,
     ConflictError,
     LLMError,
@@ -75,6 +76,21 @@ def test_assignment_validation_error_maps_to_400():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "Назначить тест можно только студенту"
+
+
+def test_answer_validation_error_maps_to_400():
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/answer")
+    async def answer() -> None:
+        raise AnswerValidationError("Тип ответа не соответствует типу вопроса")
+
+    with TestClient(app) as client:
+        response = client.get("/answer")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Тип ответа не соответствует типу вопроса"
 
 
 async def test_persistence_error_maps_to_500(app, client, teacher):

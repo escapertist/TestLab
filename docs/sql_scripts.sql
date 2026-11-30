@@ -80,5 +80,50 @@ CREATE TABLE closed_question_options (
 
 CREATE INDEX ix_closed_question_options_question_id ON closed_question_options (question_id);
 
--- Таблицы assignments, results и answers пока не реализованы:
--- они описаны только в docs/er.md как план следующих этапов.
+-- =========================================================
+-- assignments
+-- =========================================================
+CREATE TABLE assignments (
+    id          VARCHAR(36) PRIMARY KEY,
+    test_id     VARCHAR(36) NOT NULL REFERENCES tests(id)  ON DELETE CASCADE,
+    student_id  VARCHAR(36) NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
+    created_at  DATETIME    NOT NULL,
+    CONSTRAINT uq_assignments_test_student UNIQUE (test_id, student_id)
+);
+
+CREATE INDEX ix_assignments_student_id ON assignments (student_id);
+
+-- =========================================================
+-- results
+-- =========================================================
+CREATE TABLE results (
+    id             VARCHAR(36) PRIMARY KEY,
+    assignment_id  VARCHAR(36) NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+    status         VARCHAR(20) NOT NULL DEFAULT 'in_progress',
+    auto_score     FLOAT       NULL,
+    final_score    FLOAT       NULL,
+    graded_by      VARCHAR(36) NULL REFERENCES users(id) ON DELETE SET NULL,
+    graded_at      DATETIME    NULL,
+    created_at     DATETIME    NOT NULL,
+    CONSTRAINT uq_results_assignment UNIQUE (assignment_id)
+);
+
+-- =========================================================
+-- answers
+-- =========================================================
+CREATE TABLE answers (
+    id                 VARCHAR(36) PRIMARY KEY,
+    result_id          VARCHAR(36) NOT NULL REFERENCES results(id)                 ON DELETE CASCADE,
+    question_id        VARCHAR(36) NOT NULL REFERENCES questions(id)               ON DELETE CASCADE,
+    selected_option_id VARCHAR(36) NULL     REFERENCES closed_question_options(id) ON DELETE CASCADE,
+    answer_text        TEXT        NULL,
+    is_correct_auto    BOOLEAN     NULL,
+    llm_score          FLOAT       NULL,
+    llm_feedback       TEXT        NULL,
+    teacher_score      FLOAT       NULL,
+    teacher_comment    TEXT        NULL,
+    created_at         DATETIME    NOT NULL,
+    CONSTRAINT uq_answers_result_question UNIQUE (result_id, question_id)
+);
+
+CREATE INDEX ix_answers_question_id ON answers (question_id);

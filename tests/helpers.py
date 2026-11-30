@@ -163,3 +163,38 @@ async def create_test(
         body["title"] = title
     kwargs = {"json": body} if body else {}
     return await client.post(f"/materials/{material_id}/tests", headers=headers, **kwargs)
+
+
+async def build_assigned_test(
+    client: httpx.AsyncClient,
+    teacher: dict,
+    student: dict,
+    *,
+    closed_count: int = 1,
+    open_count: int = 1,
+) -> dict:
+    """Опубликованный тест с назначением студенту; в ответе есть `assignment_id`."""
+    material = await upload_material(client, teacher["headers"])
+    assert material.status_code == 201, material.text
+    created = await create_test(
+        client,
+        teacher["headers"],
+        material.json()["id"],
+        title="Итоговый тест",
+        closed_count=closed_count,
+        open_count=open_count,
+        options_count=2,
+    )
+    assert created.status_code == 201, created.text
+    test = created.json()
+
+    published = await client.post(f"/tests/{test['id']}/publish", headers=teacher["headers"])
+    assert published.status_code == 200, published.text
+    assigned = await client.post(
+        f"/tests/{test['id']}/assignments",
+        json={"student_ids": [student["id"]]},
+        headers=teacher["headers"],
+    )
+    assert assigned.status_code == 201, assigned.text
+    test["assignment_id"] = assigned.json()["items"][0]["id"]
+    return test

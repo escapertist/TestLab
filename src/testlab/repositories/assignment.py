@@ -47,6 +47,18 @@ class AssignmentRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_for_student(self, assignment_id: str, student_id: str) -> Assignment | None:
+        """Назначение глазами студента: чужое неотличимо от отсутствующего."""
+        result = await self.session.execute(
+            select(Assignment).where(Assignment.id == assignment_id, Assignment.student_id == student_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def has_for_test(self, test_id: str) -> bool:
+        """Есть ли у теста хотя бы одно назначение: назначенный тест неизменяем."""
+        result = await self.session.scalar(select(Assignment.id).where(Assignment.test_id == test_id).limit(1))
+        return result is not None
+
     async def existing_student_ids(self, test_id: str, student_ids: list[str]) -> set[str]:
         result = await self.session.execute(
             select(Assignment.student_id).where(

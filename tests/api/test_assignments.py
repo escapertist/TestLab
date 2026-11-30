@@ -1,7 +1,12 @@
 """Эндпоинты назначений: выдача, списки обеих ролей, отмена."""
 
 import pytest
+from sqlalchemy import func, select
 
+from testlab.models.assignment import Assignment
+from testlab.models.enums import ResultStatus
+from testlab.models.result import Result
+from testlab.repositories.uow import UnitOfWork
 from tests.helpers import create_test, register, upload_material
 
 
@@ -257,3 +262,36 @@ async def test_missing_token_is_unauthorized(client, method, path):
     response = await getattr(client, method)(path)
 
     assert response.status_code == 401
+
+
+async def test_cancel_of_submitted_attempt_conflicts(client, teacher, student, session_maker):
+    test = await make_test(client, teacher)
+    assignment_id = (await assign(client, teacher, test["id"], [student["id"]])).json()["items"][0]["id"]
+    async with session_maker() as session:
+        await UnitOfWork(session).results.create(
+            Result(assignment_id=assignment_id, status=ResultStatus.auto_checked)
+        )
+        await session.commit()
+
+    response = await client.delete(f"/assignments/{assignment_id}", headers=teacher["headers"])
+
+    assert response.status_code == 409
+    assert "уже сдал" in response.json()["detail"]
+    assert (await client.get("/assignments/my", headers=student["headers"])).json()["total"] == 1
+
+
+async def test_cancel_of_started_attempt_removes_it(client, teacher, student, session_maker):
+    test = await make_test(client, teacher)
+    assignment_id = (await assign(client, teacher, test["id"], [student["id"]])).json()["items"][0]["id"]
+    async with session_maker() as session:
+        await UnitOfWork(session).results.create(Result(assignment_id=assignment_id))
+        await session.commit()
+
+    response = await client.delete(f"/assignments/{assignment_id}", headers=teacher["headers"])
+
+    assert response.status_code == 204
+    async with session_maker() as session:
+        results = await session.scalar(select(func.count()).select_from(Result))
+        assignments = await session.scalar(select(func.count()).select_from(Assignment))
+    assert results == 0
+    assert assignments == 0

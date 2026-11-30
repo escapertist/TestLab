@@ -1,0 +1,179 @@
+"""Бизнес-логика прохождения теста: начало попытки, ответы, сдача и автооценка."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from testlab.errors import (
+    AnswerValidationError,
+    ConflictError,
+    NotFoundError,
+    PersistenceError,
+)
+from testlab.models.enums import QuestionType, ResultStatus
+from testlab.models.result import Answer, Result
+from testlab.models.test import Question, Test
+from testlab.repositories.uow import UnitOfWork
+
+SUBMITTED_ATTEMPT_MESSAGE = "Попытка уже сдана"
+CLOSED_ANSWER_MESSAGE = "Закрытый вопрос принимает только selected_option_id"
+OPEN_ANSWER_MESSAGE = "Открытый вопрос принимает только answer_text"
+FOREIGN_OPTION_MESSAGE = "Выбранный вариант не относится к этому вопросу"
+
+
+@dataclass(frozen=True, slots=True)
+class StartedAttempt:
+    """Итог начала попытки: сама попытка и признак «создана только что»."""
+
+    result: Result
+    created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptDetail:
+    """Попытка с тестом и ответами на момент чтения."""
+
+    result: Result
+    test: Test
+    answers: tuple[Answer, ...]
+
+
+class ResultService:
+    """Попытка начинается один раз на назначение; ответы меняются до сдачи."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+
+    async def start(self, student_id: str, assignment_id: str) -> StartedAttempt:
+        """Идемпотентно: начатая попытка возвращается, сданная — конфликт."""
+        assignment = await self.uow.assignments.get_for_student(assignment_id, student_id)
+        if assignment is None:
+            raise NotFoundError("Назначение не найдено")
+
+        existing = await self.uow.results.get_by_assignment(assignment.id)
+        if existing is not None:
+            if existing.status is not ResultStatus.in_progress:
+                raise ConflictError(SUBMITTED_ATTEMPT_MESSAGE)
+            return StartedAttempt(existing, False)
+
+        try:
+            result = await self.uow.results.create(Result(assignment_id=assignment.id, assignment=assignment))
+            await self.uow.commit()
+        except Exception as error:
+            await self.uow.rollback()
+            raise PersistenceError("Не удалось начать попытку") from error
+        return StartedAttempt(result, True)
+
+    async def get(self, student_id: str, result_id: str) -> AttemptDetail:
+        result = await self.uow.results.get_for_student(result_id, student_id)
+        if result is None:
+            raise NotFoundError("Попытка не найдена")
+
+        test = await self.uow.tests.get_with_questions(result.assignment.test_id)
+        if test is None:
+            # Тест удаляется каскадом вместе с попыткой; ветка страхует от рассинхрона.
+            raise NotFoundError("Попытка не найдена")
+        answers = await self.uow.results.list_answers(result.id)
+        return AttemptDetail(result, test, self._ordered_answers(test, answers))
+
+    async def save_answer(
+        self,
+        student_id: str,
+        result_id: str,
+        question_id: str,
+        *,
+        selected_option_id: str | None,
+        answer_text: str | None,
+    ) -> Answer:
+        detail = await self.get(student_id, result_id)
+        if detail.result.status is not ResultStatus.in_progress:
+            raise ConflictError(SUBMITTED_ATTEMPT_MESSAGE)
+
+        question = next((item for item in detail.test.questions if item.id == question_id), None)
+        if question is None:
+            raise NotFoundError("Вопрос не найден")
+        self._require_answer_shape(question, selected_option_id, answer_text)
+
+        answer = await self.uow.results.get_answer(detail.result.id, question_id)
+        try:
+            if answer is None:
+                answer = await self.uow.results.create_answer(
+                    Answer(
+                        result_id=detail.result.id,
+                        question_id=question.id,
+                        selected_option_id=selected_option_id,
+                        answer_text=answer_text,
+                    )
+                )
+            else:
+                answer.selected_option_id = selected_option_id
+                answer.answer_text = answer_text
+                await self.uow.results.update_answer(answer)
+            await self.uow.commit()
+        except Exception as error:
+            await self.uow.rollback()
+            raise PersistenceError("Не удалось сохранить ответ") from error
+        return answer
+
+    async def submit(self, student_id: str, result_id: str) -> AttemptDetail:
+        """Проверяет закрытые вопросы по единственному верному варианту."""
+        detail = await self.get(student_id, result_id)
+        if detail.result.status is not ResultStatus.in_progress:
+            raise ConflictError(SUBMITTED_ATTEMPT_MESSAGE)
+
+        answers = {answer.question_id: answer for answer in detail.answers}
+        auto_score = 0.0
+        has_open = False
+        for question in detail.test.questions:
+            if question.type is QuestionType.open:
+                has_open = True
+                continue
+            answer = answers.get(question.id)
+            is_correct = answer is not None and self._is_correct(question, answer)
+            if is_correct:
+                auto_score += question.points
+            if answer is not None:
+                answer.is_correct_auto = is_correct
+
+        detail.result.auto_score = auto_score
+        if has_open:
+            detail.result.status = ResultStatus.auto_checked
+        else:
+            detail.result.status = ResultStatus.graded
+            detail.result.final_score = auto_score
+
+        try:
+            await self.uow.commit()
+        except Exception as error:
+            await self.uow.rollback()
+            raise PersistenceError("Не удалось сдать попытку") from error
+        return detail
+
+    @staticmethod
+    def _is_correct(question: Question, answer: Answer) -> bool:
+        return any(
+            option.id == answer.selected_option_id and option.is_correct for option in question.options
+        )
+
+    @staticmethod
+    def _require_answer_shape(
+        question: Question,
+        selected_option_id: str | None,
+        answer_text: str | None,
+    ) -> None:
+        if question.type is QuestionType.closed:
+            if selected_option_id is None or answer_text is not None:
+                raise AnswerValidationError(CLOSED_ANSWER_MESSAGE)
+            if all(option.id != selected_option_id for option in question.options):
+                raise AnswerValidationError(FOREIGN_OPTION_MESSAGE)
+            return
+        if answer_text is None or selected_option_id is not None:
+            raise AnswerValidationError(OPEN_ANSWER_MESSAGE)
+
+    @staticmethod
+    def _ordered_answers(test: Test, answers: list[Answer]) -> tuple[Answer, ...]:
+        """Ответы в порядке вопросов теста: как их увидит студент."""
+        by_question = {answer.question_id: answer for answer in answers}
+        return tuple(
+            by_question[question.id] for question in test.questions if question.id in by_question
+        )

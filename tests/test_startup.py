@@ -64,6 +64,17 @@ def test_assignments_routes_registered():
     } <= paths
 
 
+def test_attempts_routes_registered():
+    paths = {path for _, path in collect_routes(create_app())}
+
+    assert {
+        "/assignments/{assignment_id}/start",
+        "/results/{result_id}",
+        "/results/{result_id}/answers/{question_id}",
+        "/results/{result_id}/submit",
+    } <= paths
+
+
 def test_lifespan_disposes_engine_on_shutdown(monkeypatch):
     class FakeEngine:
         def __init__(self) -> None:
@@ -128,8 +139,13 @@ def test_api_docs_cover_implemented_routes():
         "/tests/{test_id}/assignments",
         "/assignments/my",
         "/assignments/{assignment_id}",
+        "/assignments/{assignment_id}/start",
+        "/results/{result_id}",
+        "/results/{result_id}/answers/{question_id}",
+        "/results/{result_id}/submit",
     ):
         assert path in docs
     assert "## 3. Материалы (teacher) — реализовано" in docs
     assert "## 6. Назначения (teacher и student) — реализовано" in docs
+    assert "## 7. Прохождение теста (student) — реализовано" in docs
     assert "### `POST /materials/{material_id}/tests` — реализовано" in docs

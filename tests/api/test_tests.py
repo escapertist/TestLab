@@ -295,6 +295,43 @@ async def test_restore_published_conflicts(client, teacher):
     assert response.status_code == 409
 
 
+async def test_restore_assigned_test_conflicts(client, teacher, student):
+    test = await make_test(client, teacher)
+    assert (await publish(client, teacher, test["id"])).status_code == 200
+    assigned = await client.post(
+        f"/tests/{test['id']}/assignments",
+        json={"student_ids": [student["id"]]},
+        headers=teacher["headers"],
+    )
+    assert assigned.status_code == 201, assigned.text
+    assert (await archive(client, teacher, test["id"])).status_code == 200
+
+    response = await restore(client, teacher, test["id"])
+
+    assert response.status_code == 409
+    assert "назначен" in response.json()["detail"]
+    card = (await client.get(f"/tests/{test['id']}", headers=teacher["headers"])).json()
+    assert card["status"] == "archived"
+
+
+async def test_restore_after_cancelling_assignments(client, teacher, student):
+    test = await make_test(client, teacher)
+    assert (await publish(client, teacher, test["id"])).status_code == 200
+    assigned = await client.post(
+        f"/tests/{test['id']}/assignments",
+        json={"student_ids": [student["id"]]},
+        headers=teacher["headers"],
+    )
+    assignment_id = assigned.json()["items"][0]["id"]
+    assert (await archive(client, teacher, test["id"])).status_code == 200
+    assert (await client.delete(f"/assignments/{assignment_id}", headers=teacher["headers"])).status_code == 204
+
+    response = await restore(client, teacher, test["id"])
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "draft"
+
+
 @pytest.mark.parametrize("make", ["draft", "published", "archived"])
 async def test_delete_in_any_status(client, teacher, make):
     if make == "draft":
