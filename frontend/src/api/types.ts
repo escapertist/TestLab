@@ -46,10 +46,29 @@ export interface QuestionOut {
 
 export interface TestOut {
   id: string;
+  material_id: string;
   title: string;
   status: TestStatus;
   generation_params: Record<string, unknown>;
+  created_at: string;
   questions: QuestionOut[];
+}
+
+export interface TestSummaryOut {
+  id: string;
+  material_id: string;
+  title: string;
+  status: TestStatus;
+  created_at: string;
+}
+
+export interface TestListOut {
+  items: TestSummaryOut[];
+  total: number;
+}
+
+export interface TestUpdateRequest {
+  title: string;
 }
 
 export interface MaterialOut {
