@@ -32,6 +32,14 @@ class UserService:
             raise InvalidCredentialsError("Неверный логин или пароль")
         return user
 
+    async def list_users(
+        self,
+        role: UserRole | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[User], int]:
+        return await self.uow.users.list(role, limit, offset)
+
     @staticmethod
     def issue_token(user: User) -> str:
         """Заглушка вместо JWT: токен — это id пользователя."""

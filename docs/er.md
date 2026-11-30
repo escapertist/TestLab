@@ -3,7 +3,6 @@ erDiagram
     users ||--o{ materials : "teacher_id"
     users ||--o{ tests : "teacher_id"
     users ||--o{ assignments : "student_id"
-    users ||--o{ assignments : "assigned_by"
     users ||--o{ results : "graded_by"
 
     materials ||--o{ tests : "material_id"
@@ -70,8 +69,6 @@ erDiagram
         uuid id PK
         uuid test_id FK
         uuid student_id FK
-        uuid assigned_by FK
-        string status
         timestamp created_at
     }
 

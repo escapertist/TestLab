@@ -30,3 +30,8 @@ class AuthService:
         if user.role != UserRole.teacher:
             raise PermissionDeniedError("Действие доступно только преподавателю")
         return user
+
+    def require_student(self, user: User) -> User:
+        if user.role != UserRole.student:
+            raise PermissionDeniedError("Действие доступно только студенту")
+        return user

@@ -1,4 +1,4 @@
-"""Схемы регистрации, входа и профиля."""
+"""Схемы регистрации, входа, профиля и списка пользователей."""
 
 from uuid import UUID
 
@@ -33,3 +33,27 @@ class UserRegisterResponse(BaseModel):
 class UserLoginResponse(UserRegisterResponse):
     access_token: str
     token_type: str = "bearer"
+
+
+class UserSummaryOut(BaseModel):
+    """Элемент списка: пароля и timestamps здесь нет."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    username: str
+    full_name: str
+    role: UserRole
+
+
+class UserListQuery(BaseModel):
+    """Фильтр по роли и пагинация списка пользователей."""
+
+    role: UserRole | None = Field(default=None, description="Только пользователи этой роли")
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+
+class UserListOut(BaseModel):
+    items: list[UserSummaryOut] = Field(default_factory=list)
+    total: int

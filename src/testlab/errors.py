@@ -41,6 +41,10 @@ class QuestionValidationError(DomainError):
     """Состав вопроса нарушает правила предметной области."""
 
 
+class AssignmentValidationError(DomainError):
+    """Студент не найден или у него не та роль."""
+
+
 class UploadTooLargeError(DomainError):
     pass
 
@@ -66,6 +70,7 @@ _STATUS_BY_ERROR: dict[type[Exception], int] = {
     UserAlreadyExistsError: 400,
     MaterialValidationError: 400,
     QuestionValidationError: 400,
+    AssignmentValidationError: 400,
     UploadTooLargeError: 413,
     LLMError: 502,
     PersistenceError: 500,
