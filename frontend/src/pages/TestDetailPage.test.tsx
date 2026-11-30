@@ -1,13 +1,25 @@
-import { within } from "@testing-library/react";
+import { waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { jsonBody, mockApi } from "../test/mockApi";
-import { material, materialWithTest, teacherUser, testExample, testList } from "../test/fixtures";
+import {
+  addedQuestion,
+  closedQuestion,
+  material,
+  materialWithTest,
+  openQuestion,
+  questionDeleted,
+  questionDeletedWithTest,
+  teacherUser,
+  testExample,
+  testList,
+} from "../test/fixtures";
 import { renderApp, seedUser } from "../test/renderApp";
 
 const testPath = `/api/tests/${testExample.id}`;
 const materialPath = `/api/materials/${material.id}`;
+const questionPath = (questionId: string) => `/api/questions/${questionId}`;
 const publishedTest = { ...testExample, status: "published" as const };
 const archivedTest = { ...testExample, status: "archived" as const };
 
@@ -202,5 +214,198 @@ describe("карточка теста", () => {
     const screen = renderApp([`/tests/${testExample.id}`]);
 
     expect(await screen.findByText("Недостаточно прав")).toBeInTheDocument();
+  });
+});
+
+describe("вопросы черновика", () => {
+  it("добавляет вопрос в конец списка", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+        [`POST ${testPath}/questions`]: { status: 201, body: addedQuestion },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Добавить вопрос" }));
+    const dialog = screen.getByRole("dialog", { name: "Новый вопрос" });
+    await user.type(within(dialog).getByLabelText("Формулировка"), "Что такое транзакция?");
+    await user.type(within(dialog).getByLabelText("Текст варианта 1"), "Набор операций");
+    await user.type(within(dialog).getByLabelText("Текст варианта 2"), "Одна строка");
+    await user.click(within(dialog).getByRole("button", { name: "Добавить" }));
+
+    expect(await screen.findByText("Что такое транзакция?")).toBeInTheDocument();
+    expect(screen.getByText("Вопрос 3")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("правит формулировку вопроса", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+        [`PATCH ${questionPath(closedQuestion.id)}`]: {
+          body: { ...closedQuestion, text: "Новая формулировка" },
+        },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Изменить вопрос 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Правка вопроса" });
+    await user.clear(within(dialog).getByLabelText("Формулировка"));
+    await user.type(within(dialog).getByLabelText("Формулировка"), "Новая формулировка");
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+
+    expect(await screen.findByText("Новая формулировка")).toBeInTheDocument();
+    expect(screen.queryByText("Что такое первичный ключ?")).not.toBeInTheDocument();
+  });
+
+  it("не даёт добавить двадцать первый вопрос", async () => {
+    seedUser();
+    const manyQuestions = Array.from({ length: 20 }, (_, index) => ({
+      ...closedQuestion,
+      id: `00000000-0000-0000-0000-0000000000${index + 10}`,
+      order_index: index + 1,
+    }));
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: { ...testExample, questions: manyQuestions } },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+
+    expect(await screen.findByRole("button", { name: "Добавить вопрос" })).toBeDisabled();
+    expect(screen.getByText(/больше добавить нельзя/)).toBeInTheDocument();
+  });
+
+  it("удаляет вопрос, оставляя соседей", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+        [`DELETE ${questionPath(closedQuestion.id)}`]: { body: questionDeleted },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Удалить вопрос 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Удаление вопроса" });
+    await user.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+    expect(screen.queryByText("Что такое первичный ключ?")).not.toBeInTheDocument();
+    expect(screen.getByText(/INNER возвращает только совпадения/)).toBeInTheDocument();
+    expect(calls.find((call) => call.method === "DELETE")!.url).toBe(questionPath(closedQuestion.id));
+  });
+
+  it("удаляет тест вместе с последним вопросом", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: { ...testExample, questions: [openQuestion] } },
+        [`DELETE ${questionPath(openQuestion.id)}`]: { body: questionDeletedWithTest },
+        [`GET ${materialPath}`]: { body: { ...material, test: null } },
+        "GET /api/tests": { body: testList },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Удалить вопрос 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Удаление вопроса" });
+    expect(within(dialog).getByText(/тест будет удалён вместе с ним/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Удалить тест" }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: material.title })).toBeInTheDocument();
+    expect(calls.find((call) => call.method === "DELETE")!.url).toBe(
+      `${questionPath(openQuestion.id)}?cascade=true`,
+    );
+  });
+
+  it("не отправляет удаление вопроса при отказе", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Удалить вопрос 2" }));
+    const dialog = screen.getByRole("dialog", { name: "Удаление вопроса" });
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
+  it("показывает конфликт при удалении вопроса и перезапрашивает карточку", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+        [`DELETE ${questionPath(closedQuestion.id)}`]: {
+          status: 409,
+          body: { detail: "Действие доступно только для черновика" },
+        },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Удалить вопрос 1" }));
+    const dialog = screen.getByRole("dialog", { name: "Удаление вопроса" });
+    await user.click(within(dialog).getByRole("button", { name: "Удалить" }));
+
+    expect(await screen.findByText("Действие доступно только для черновика")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.filter((call) => call.method === "GET" && call.url === testPath)).toHaveLength(2);
+    });
+  });
+
+  it("не показывает действий над вопросами у опубликованного теста", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: publishedTest },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+
+    expect(await screen.findByText("Что такое первичный ключ?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Изменить вопрос/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Удалить вопрос/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Добавить вопрос" })).not.toBeInTheDocument();
+  });
+
+  it("не показывает действий над вопросами у архивного теста", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: archivedTest },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+
+    expect(await screen.findByText("Что такое первичный ключ?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Изменить вопрос/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Добавить вопрос" })).not.toBeInTheDocument();
   });
 });

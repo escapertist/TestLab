@@ -44,6 +44,28 @@ export interface QuestionOut {
   options: ClosedOptionOut[];
 }
 
+export interface QuestionOptionInput {
+  text: string;
+  is_correct: boolean;
+}
+
+export interface QuestionCreateRequest {
+  type: QuestionType;
+  text: string;
+  options?: QuestionOptionInput[];
+  reference_answer?: string;
+}
+
+export interface QuestionUpdateRequest {
+  text?: string;
+  options?: QuestionOptionInput[];
+  reference_answer?: string;
+}
+
+export interface QuestionDeletedOut {
+  test_deleted: boolean;
+}
+
 export interface TestOut {
   id: string;
   material_id: string;
