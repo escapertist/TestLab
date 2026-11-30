@@ -7,32 +7,125 @@ import {
   material,
   materialWithTest,
   materialWithoutTest,
+  publishedTestSummary,
   teacherUser,
   testExample,
+  testList,
+  testSummary,
 } from "../test/fixtures";
 import { renderApp, seedUser } from "../test/renderApp";
 
 const materialPath = `/api/materials/${material.id}`;
 const generatePath = `/api/materials/${material.id}/tests`;
 
+const archivedSummary = {
+  ...publishedTestSummary,
+  id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  title: "Архивный тест по лекции 1",
+  status: "archived" as const,
+};
+
+function statusOf(call: { url: string }): string | null {
+  return new URL(call.url, "http://localhost").searchParams.get("status");
+}
+
+function offsetOf(call: { url: string }): string | null {
+  return new URL(call.url, "http://localhost").searchParams.get("offset");
+}
+
 describe("карточка материала", () => {
-  it("показывает тест с вопросами", async () => {
+  it("предлагает создать тест, когда тестов нет, и не показывает вопросы", async () => {
     seedUser();
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${materialPath}`]: { body: materialWithTest },
+        [`GET ${materialPath}`]: { body: materialWithoutTest },
+        "GET /api/tests": { body: { items: [], total: 0 } },
       },
     });
 
     const screen = renderApp([`/materials/${material.id}`]);
 
-    expect(await screen.findByText(testExample.title)).toBeInTheDocument();
-    expect(screen.getByText("Что такое первичный ключ?")).toBeInTheDocument();
-    expect(screen.getByText("Объясните разницу между INNER и LEFT JOIN")).toBeInTheDocument();
-    expect(screen.getByLabelText("верный вариант")).toBeInTheDocument();
-    expect(screen.getByText(/INNER возвращает только совпадения/)).toBeInTheDocument();
+    expect(await screen.findByText("Черновиков пока нет")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Тесты (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Добавить тест" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Создать тест" })).toBeInTheDocument();
+    expect(screen.queryByText("Что такое первичный ключ?")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Эталонный ответ/)).not.toBeInTheDocument();
+  });
+
+  it("показывает сводки тестов со счётчиком", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": { body: testList },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+
+    expect(await screen.findByRole("heading", { name: "Тесты (2)" })).toBeInTheDocument();
+    expect(screen.getByText(testSummary.title)).toBeInTheDocument();
+    expect(screen.getByText(publishedTestSummary.title)).toBeInTheDocument();
     expect(screen.getByText("черновик")).toBeInTheDocument();
+    expect(screen.getByText("опубликован")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Открыть" }).map((link) => link.getAttribute("href"))).toEqual([
+      `/tests/${testSummary.id}`,
+      `/tests/${publishedTestSummary.id}`,
+    ]);
+    expect(screen.queryByText("Что такое первичный ключ?")).not.toBeInTheDocument();
+  });
+
+  it("оставляет добавление теста доступным при существующих тестах", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": { body: testList },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+
+    await user.click(await screen.findByRole("button", { name: "Добавить тест" }));
+
+    expect(screen.getByRole("dialog", { name: "Генерация теста" })).toBeInTheDocument();
+  });
+
+  it("после генерации показывает новую сводку", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    let testsCalls = 0;
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": () => {
+          testsCalls += 1;
+          return { body: testsCalls === 1 ? { items: [testSummary], total: 1 } : testList };
+        },
+        [`POST ${generatePath}`]: { status: 201, body: testExample },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+    await user.click(await screen.findByRole("button", { name: "Добавить тест" }));
+    const dialog = screen.getByRole("dialog", { name: "Генерация теста" });
+    await user.click(within(dialog).getByRole("button", { name: "Сгенерировать" }));
+
+    expect(await screen.findByRole("heading", { name: "Тесты (2)" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const post = calls.find((call) => call.method === "POST");
+    expect(jsonBody(post!)).toEqual({
+      title: null,
+      closed_count: 5,
+      open_count: 2,
+      options_count: 4,
+    });
   });
 
   it("сообщает об отсутствующем материале", async () => {
@@ -50,63 +143,6 @@ describe("карточка материала", () => {
     expect(screen.getByRole("link", { name: /Вернуться к материалам/ })).toBeInTheDocument();
   });
 
-  it("открывает форму генерации и показывает созданный тест", async () => {
-    const user = userEvent.setup();
-    seedUser();
-    let materialCalls = 0;
-    const calls = mockApi({
-      routes: {
-        "GET /api/auth/me": { body: teacherUser },
-        [`GET ${materialPath}`]: () => {
-          materialCalls += 1;
-          return { body: materialCalls === 1 ? materialWithoutTest : materialWithTest };
-        },
-        [`POST ${generatePath}`]: { status: 201, body: testExample },
-      },
-    });
-
-    const screen = renderApp([`/materials/${material.id}`]);
-    const dialog = await screen.findByRole("dialog", { name: "Генерация теста" });
-    expect(within(dialog).getByLabelText("Закрытых")).toHaveValue(5);
-    expect(within(dialog).getByLabelText("Открытых")).toHaveValue(2);
-    expect(within(dialog).getByLabelText("Вариантов")).toHaveValue(4);
-
-    await user.click(within(dialog).getByRole("button", { name: "Сгенерировать" }));
-
-    expect(await screen.findByText(testExample.title)).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    const post = calls.find((call) => call.method === "POST");
-    expect(jsonBody(post!)).toEqual({
-      title: null,
-      closed_count: 5,
-      open_count: 2,
-      options_count: 4,
-    });
-  });
-
-  it("при 409 сообщает, что тест уже создан, и обновляет карточку", async () => {
-    const user = userEvent.setup();
-    seedUser();
-    let materialCalls = 0;
-    mockApi({
-      routes: {
-        "GET /api/auth/me": { body: teacherUser },
-        [`GET ${materialPath}`]: () => {
-          materialCalls += 1;
-          return { body: materialCalls === 1 ? materialWithoutTest : materialWithTest };
-        },
-        [`POST ${generatePath}`]: { status: 409, body: { detail: "У материала уже есть тест" } },
-      },
-    });
-
-    const screen = renderApp([`/materials/${material.id}`]);
-    const dialog = await screen.findByRole("dialog", { name: "Генерация теста" });
-    await user.click(within(dialog).getByRole("button", { name: "Сгенерировать" }));
-
-    expect(await screen.findByText("Тест уже создан")).toBeInTheDocument();
-    expect(await screen.findByText(testExample.title)).toBeInTheDocument();
-  });
-
   it("при 502 оставляет форму открытой", async () => {
     const user = userEvent.setup();
     seedUser();
@@ -114,12 +150,14 @@ describe("карточка материала", () => {
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${materialPath}`]: { body: materialWithoutTest },
+        "GET /api/tests": { body: { items: [], total: 0 } },
         [`POST ${generatePath}`]: { status: 502, body: { detail: "GigaChat недоступен" } },
       },
     });
 
     const screen = renderApp([`/materials/${material.id}`]);
-    const dialog = await screen.findByRole("dialog", { name: "Генерация теста" });
+    await user.click(await screen.findByRole("button", { name: "Добавить тест" }));
+    const dialog = screen.getByRole("dialog", { name: "Генерация теста" });
     await user.click(within(dialog).getByRole("button", { name: "Сгенерировать" }));
 
     expect(await screen.findByText("GigaChat недоступен")).toBeInTheDocument();
@@ -133,6 +171,7 @@ describe("карточка материала", () => {
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${materialPath}`]: { body: materialWithoutTest },
+        "GET /api/tests": { body: { items: [], total: 0 } },
         [`POST ${generatePath}`]: {
           status: 422,
           body: { detail: [{ loc: ["body", "closed_count"], msg: "Вне диапазона" }] },
@@ -141,11 +180,29 @@ describe("карточка материала", () => {
     });
 
     const screen = renderApp([`/materials/${material.id}`]);
-    const dialog = await screen.findByRole("dialog", { name: "Генерация теста" });
+    await user.click(await screen.findByRole("button", { name: "Добавить тест" }));
+    const dialog = screen.getByRole("dialog", { name: "Генерация теста" });
     await user.click(within(dialog).getByRole("button", { name: "Сгенерировать" }));
 
     const messages = await screen.findAllByText("Вне диапазона");
     expect(messages.length).toBeGreaterThan(0);
+  });
+
+  it("показывает ошибку загрузки списка тестов, не скрывая материал", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": { status: 500, body: { detail: "Сбой базы" } },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+
+    expect(await screen.findByText("Сбой базы")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: material.title })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument();
   });
 
   it("скачивает PDF с авторизацией и именем файла", async () => {
@@ -159,6 +216,7 @@ describe("карточка материала", () => {
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": { body: testList },
         [`GET ${materialPath}/file`]: { blob: new Blob(["%PDF-1.4"]) },
       },
     });
@@ -178,6 +236,7 @@ describe("карточка материала", () => {
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": { body: testList },
         "GET /api/materials": { body: { items: [], total: 0 } },
         [`DELETE ${materialPath}`]: { status: 204 },
       },
@@ -189,5 +248,90 @@ describe("карточка материала", () => {
 
     expect(await screen.findByRole("heading", { name: "Материалы" })).toBeInTheDocument();
     expect(calls.some((call) => call.method === "DELETE")).toBe(true);
+  });
+
+  it("показывает архивные тесты только на вкладке архива", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": (call) =>
+          statusOf(call) === "archived"
+            ? { body: { items: [archivedSummary], total: 1 } }
+            : { body: { items: [testSummary], total: 1 } },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+
+    expect(await screen.findByText(testSummary.title)).toBeInTheDocument();
+    expect(screen.queryByText(archivedSummary.title)).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Черновики" })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("tab", { name: "Архив" }));
+
+    expect(await screen.findByText(archivedSummary.title)).toBeInTheDocument();
+    expect(screen.queryByText(testSummary.title)).not.toBeInTheDocument();
+    const lastTestsCall = calls.filter((call) => call.url.includes("/api/tests")).at(-1);
+    expect(statusOf(lastTestsCall!)).toBe("archived");
+    expect(offsetOf(lastTestsCall!)).toBe("0");
+  });
+
+  it("показывает своё пустое состояние на каждой вкладке", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": (call) =>
+          statusOf(call) === "published"
+            ? { body: { items: [], total: 0 } }
+            : { body: { items: [testSummary], total: 1 } },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+    expect(await screen.findByText(testSummary.title)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Опубликованные" }));
+
+    expect(await screen.findByText("Опубликованных тестов нет")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Черновики" })).toBeInTheDocument();
+  });
+
+  it("сбрасывает страницу при смене вкладки", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const manyTests = Array.from({ length: 20 }, (_, index) => ({
+      ...testSummary,
+      id: `00000000-0000-0000-0000-0000000000${String(index).padStart(2, "0")}`,
+      title: `Тест номер ${index}`,
+    }));
+    const calls = mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": (call) => {
+          if (statusOf(call) === "archived") {
+            return { body: { items: [], total: 0 } };
+          }
+          return { body: { items: manyTests, total: 25 } };
+        },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+    expect(await screen.findByText("Тест номер 0")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Вперёд" }));
+    await screen.findByText(/Страница 2 из 2/);
+    expect(calls.filter((call) => call.url.includes("/api/tests")).some((call) => offsetOf(call) === "20")).toBe(true);
+
+    await user.click(screen.getByRole("tab", { name: "Архив" }));
+    const archivedCall = calls.filter((call) => statusOf(call) === "archived").at(-1);
+    expect(offsetOf(archivedCall!)).toBe("0");
   });
 });

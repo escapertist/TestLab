@@ -10,6 +10,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { MaterialPage } from "./pages/MaterialPage";
 import { MaterialsPage } from "./pages/MaterialsPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { TestDetailPage } from "./pages/TestDetailPage";
 import { queryClient } from "./queryClient";
 
 export function AppRoutes() {
@@ -40,6 +41,7 @@ export function AppRoutes() {
       >
         <Route path="/materials" element={<MaterialsPage />} />
         <Route path="/materials/:materialId" element={<MaterialPage />} />
+        <Route path="/tests/:testId" element={<TestDetailPage />} />
         <Route path="/answers/check" element={<AnswersCheckPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/materials" replace />} />

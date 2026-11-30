@@ -2,7 +2,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { generateTest } from "../api/tests";
-import { ApiError } from "../api/http";
 import { useApiError } from "../hooks/useApiError";
 import { Alert, Button, Field, Input, Modal } from "./ui";
 
@@ -10,12 +9,10 @@ export function GenerateTestDialog({
   open,
   materialId,
   onClose,
-  onConflict,
 }: {
   open: boolean;
   materialId: string;
   onClose: () => void;
-  onConflict?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
@@ -35,16 +32,9 @@ export function GenerateTestDialog({
         options_count: optionsCount,
       }),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["tests", materialId] });
       queryClient.invalidateQueries({ queryKey: ["material", materialId] });
-      queryClient.invalidateQueries({ queryKey: ["materials"] });
       onClose();
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
-        queryClient.invalidateQueries({ queryKey: ["material", materialId] });
-        onConflict?.();
-        onClose();
-      }
     },
   });
   const error = useApiError(mutation.error);
@@ -112,10 +102,7 @@ export function GenerateTestDialog({
           </Alert>
         )}
         {mutation.isError && (
-          <Alert title={error.title}>
-            {error.message}
-            {error.canRetry && <span className="block text-xs">Повторите попытку: вопросы не будут созданы повторно.</span>}
-          </Alert>
+          <Alert title={error.title}>{error.message}</Alert>
         )}
         {mutation.isPending && (
           <div role="status" className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">

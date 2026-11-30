@@ -3,7 +3,9 @@ import type {
   MaterialDetailOut,
   MaterialOut,
   QuestionOut,
+  TestListOut,
   TestOut,
+  TestSummaryOut,
   UserOut,
 } from "../api/types";
 
@@ -62,11 +64,31 @@ export const openQuestion: QuestionOut = {
 
 export const testExample: TestOut = {
   id: "88888888-8888-8888-8888-888888888888",
+  material_id: material.id,
   title: "Итоговый тест по лекции 3",
   status: "draft",
   generation_params: { model: "GigaChat-3-Ultra", closed_count: 1, open_count: 1, options_count: 2 },
+  created_at: "2026-11-24T10:20:00Z",
   questions: [closedQuestion, openQuestion],
 };
+
+export const testSummary: TestSummaryOut = {
+  id: testExample.id,
+  material_id: material.id,
+  title: testExample.title,
+  status: "draft",
+  created_at: testExample.created_at,
+};
+
+export const publishedTestSummary: TestSummaryOut = {
+  ...testSummary,
+  id: "99999999-9999-9999-9999-999999999999",
+  title: "Зачётный тест по лекции 2",
+  status: "published",
+  created_at: "2026-11-20T08:00:00Z",
+};
+
+export const testList: TestListOut = { items: [testSummary, publishedTestSummary], total: 2 };
 
 export const materialWithTest: MaterialDetailOut = { ...material, test: testExample };
 

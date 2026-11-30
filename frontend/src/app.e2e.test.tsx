@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CheckItemRequest, MaterialOut } from "./api/types";
-import { loginResponse, material, teacherUser, testExample } from "./test/fixtures";
+import { loginResponse, material, teacherUser, testExample, testSummary } from "./test/fixtures";
 import { jsonBody, mockApi } from "./test/mockApi";
 import { renderApp } from "./test/renderApp";
 
@@ -35,6 +35,10 @@ describe("сценарий преподавателя целиком", () => {
           generated = true;
           return { status: 201, body: testExample };
         },
+        "GET /api/tests": () => ({
+          body: { items: generated ? [testSummary] : [], total: generated ? 1 : 0 },
+        }),
+        [`GET /api/tests/${testExample.id}`]: { body: testExample },
         [`GET /api/materials/${material.id}/file`]: { blob: new Blob(["%PDF-1.4"]) },
         [`DELETE /api/materials/${material.id}`]: () => {
           materials = [];
@@ -66,13 +70,16 @@ describe("сценарий преподавателя целиком", () => {
     await user.click(screen.getByRole("button", { name: "Загрузить" }));
     await user.click(await screen.findByRole("link", { name: material.title }));
 
-    const generation = await screen.findByRole("dialog", { name: "Генерация теста" });
+    await user.click(await screen.findByRole("button", { name: "Добавить тест" }));
+    const generation = screen.getByRole("dialog", { name: "Генерация теста" });
     await user.click(within(generation).getByRole("button", { name: "Сгенерировать" }));
     expect(await screen.findByText(testExample.title)).toBeInTheDocument();
-    expect(screen.getByText("Что такое первичный ключ?")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Скачать PDF" }));
     expect(downloadName).toBe(material.filename);
+
+    await user.click(screen.getByRole("link", { name: "Открыть" }));
+    expect(await screen.findByText("Что такое первичный ключ?")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "Проверка ответов" }));
     await user.type(screen.getByLabelText("Вопрос"), "Что такое первичный ключ?");

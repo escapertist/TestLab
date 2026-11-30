@@ -4,20 +4,47 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { ApiError } from "../api/http";
 import { deleteMaterial, downloadMaterialFile, getMaterial } from "../api/materials";
+import { listTests } from "../api/tests";
+import type { TestStatus } from "../api/types";
 import { GenerateTestDialog } from "../components/GenerateTestDialog";
-import { TestCard } from "../components/TestCard";
+import { Pagination } from "../components/Pagination";
+import { TestSummaryCard } from "../components/TestSummaryCard";
 import { Alert, Button, Card, ConfirmDialog } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
 import { saveBlob } from "../download";
 import { formatDateTime } from "../utils/format";
 
+const TESTS_PAGE_SIZE = 20;
+
+const TEST_TABS: { status: TestStatus; label: string; emptyTitle: string; emptyHint: string }[] = [
+  {
+    status: "draft",
+    label: "Черновики",
+    emptyTitle: "Черновиков пока нет",
+    emptyHint: "Сгенерируйте тест по тексту PDF: модель составит закрытые и открытые вопросы с ответами.",
+  },
+  {
+    status: "published",
+    label: "Опубликованные",
+    emptyTitle: "Опубликованных тестов нет",
+    emptyHint: "Опубликуйте черновик в карточке теста — он появится здесь.",
+  },
+  {
+    status: "archived",
+    label: "Архив",
+    emptyTitle: "Архив пуст",
+    emptyHint: "Сюда попадают тесты, отправленные в архив из карточки теста.",
+  },
+];
+
 export function MaterialPage() {
   const { materialId = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [generateOpen, setGenerateOpen] = useState<boolean | null>(null);
+  const [status, setStatus] = useState<TestStatus>("draft");
+  const [offset, setOffset] = useState(0);
+  const [generateOpen, setGenerateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [conflict, setConflict] = useState(false);
   const [downloadError, setDownloadError] = useState<unknown>(null);
 
   const materialQuery = useQuery({
@@ -26,10 +53,17 @@ export function MaterialPage() {
     enabled: Boolean(materialId),
   });
 
+  const testsQuery = useQuery({
+    queryKey: ["tests", materialId, status, offset],
+    queryFn: () => listTests({ materialId, status, limit: TESTS_PAGE_SIZE, offset }),
+    enabled: Boolean(materialId),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: () => deleteMaterial(materialId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["materials"] });
+      queryClient.invalidateQueries({ queryKey: ["tests"] });
       queryClient.removeQueries({ queryKey: ["material", materialId] });
       navigate("/materials", { replace: true });
     },
@@ -45,6 +79,7 @@ export function MaterialPage() {
 
   const notFound = materialQuery.error instanceof ApiError && materialQuery.error.status === 404;
   const error = useApiError(materialQuery.error);
+  const testsError = useApiError(testsQuery.error);
   const downloadErrorView = useApiError(downloadError);
   const deleteErrorView = useApiError(deleteMutation.error);
 
@@ -84,7 +119,9 @@ export function MaterialPage() {
   }
 
   const material = materialQuery.data;
-  const dialogOpen = generateOpen ?? (material.test === null);
+  const tests = testsQuery.data?.items ?? [];
+  const total = testsQuery.data?.total ?? 0;
+  const currentTab = TEST_TABS.find((tab) => tab.status === status) ?? TEST_TABS[0];
 
   return (
     <div className="space-y-4">
@@ -108,43 +145,105 @@ export function MaterialPage() {
         </div>
       </div>
 
-      {conflict && (
-        <Alert variant="warning" title="Тест уже создан">
-          Карточка обновлена: второй тест по этому материалу не создаётся.
-        </Alert>
-      )}
-
       {downloadMutation.isError && (
         <Alert title={downloadErrorView.title}>{downloadErrorView.message}</Alert>
       )}
       {deleteMutation.isError && <Alert title={deleteErrorView.title}>{deleteErrorView.message}</Alert>}
 
-      {material.test ? (
-        <TestCard test={material.test} generatedAt={material.created_at} />
-      ) : (
-        <Card>
-          <h2 className="text-lg font-semibold">Тест ещё не создан</h2>
-          <p className="mt-2 text-sm text-slate-600">
-            Сгенерируйте тест по тексту PDF: модель составит закрытые и открытые вопросы с ответами.
-          </p>
-          <Button className="mt-4" onClick={() => setGenerateOpen(true)}>
-            Сгенерировать тест
-          </Button>
-        </Card>
-      )}
+      <section aria-label="Тесты материала" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">
+            Тесты{testsQuery.data ? ` (${total})` : ""}
+          </h2>
+          <Button onClick={() => setGenerateOpen(true)}>Добавить тест</Button>
+        </div>
+
+        <div role="tablist" aria-label="Статус тестов" className="flex flex-wrap gap-2">
+          {TEST_TABS.map((tab) => {
+            const selected = tab.status === status;
+            return (
+              <button
+                key={tab.status}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setStatus(tab.status);
+                  setOffset(0);
+                }}
+                className={`rounded-lg border px-3 py-2 text-sm font-medium transition ${
+                  selected
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {testsQuery.isPending && <p className="text-sm text-slate-500">Загрузка тестов…</p>}
+
+        {testsQuery.isError && (
+          <Alert
+            title={testsError.title}
+            action={
+              testsError.canRetry ? (
+                <Button variant="secondary" onClick={() => testsQuery.refetch()}>
+                  Повторить
+                </Button>
+              ) : undefined
+            }
+          >
+            {testsError.message}
+          </Alert>
+        )}
+
+        {testsQuery.isSuccess && tests.length === 0 && (
+          <Card className="text-center">
+            <h3 className="text-lg font-semibold">{currentTab.emptyTitle}</h3>
+            <p className="mt-2 text-sm text-slate-600">{currentTab.emptyHint}</p>
+            {status === "draft" && (
+              <Button className="mt-4" onClick={() => setGenerateOpen(true)}>
+                Создать тест
+              </Button>
+            )}
+          </Card>
+        )}
+
+        {tests.length > 0 && (
+          <>
+            <ul className="space-y-3">
+              {tests.map((test) => (
+                <TestSummaryCard key={test.id} test={test} />
+              ))}
+            </ul>
+            {total > TESTS_PAGE_SIZE && (
+              <Pagination
+                total={total}
+                offset={offset}
+                limit={TESTS_PAGE_SIZE}
+                label="Тестов"
+                onChange={setOffset}
+              />
+            )}
+          </>
+        )}
+      </section>
 
       <GenerateTestDialog
-        open={dialogOpen}
+        open={generateOpen}
         materialId={materialId}
         onClose={() => setGenerateOpen(false)}
-        onConflict={() => setConflict(true)}
       />
       <ConfirmDialog
         open={deleteOpen}
         title="Удаление материала"
         description={
           <>
-            Материал «{material.title}», его файл и тест будут удалены без возможности восстановления.
+            Материал «{material.title}», его файл и все его тесты будут удалены без возможности
+            восстановления.
           </>
         }
         confirmLabel="Удалить"

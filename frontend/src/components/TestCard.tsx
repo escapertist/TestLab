@@ -1,19 +1,7 @@
 import type { TestOut } from "../api/types";
-import { formatDateTime } from "../utils/format";
+import { TestStatusBadge } from "./TestStatusBadge";
 
-const STATUS_LABELS: Record<TestOut["status"], string> = {
-  draft: "черновик",
-  published: "опубликован",
-  archived: "архив",
-};
-
-const STATUS_STYLES: Record<TestOut["status"], string> = {
-  draft: "bg-amber-100 text-amber-800",
-  published: "bg-emerald-100 text-emerald-800",
-  archived: "bg-slate-200 text-slate-700",
-};
-
-export function TestCard({ test, generatedAt }: { test: TestOut; generatedAt?: string }) {
+export function TestCard({ test, caption }: { test: TestOut; caption?: string }) {
   const questions = [...test.questions].sort((left, right) => left.order_index - right.order_index);
 
   return (
@@ -21,11 +9,9 @@ export function TestCard({ test, generatedAt }: { test: TestOut; generatedAt?: s
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{test.title}</h2>
-          {generatedAt && <p className="text-xs text-slate-500">Материал загружен {formatDateTime(generatedAt)}</p>}
+          {caption && <p className="text-xs text-slate-500">{caption}</p>}
         </div>
-        <span className={`rounded-full px-3 py-1 text-xs font-medium ${STATUS_STYLES[test.status]}`}>
-          {STATUS_LABELS[test.status]}
-        </span>
+        <TestStatusBadge status={test.status} />
       </header>
 
       <ol className="mt-4 space-y-5">
