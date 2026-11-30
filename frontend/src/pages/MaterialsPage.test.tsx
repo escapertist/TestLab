@@ -2,7 +2,7 @@ import { within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { material, teacherUser } from "../test/fixtures";
+import { material, myAssignmentList, studentUser, teacherUser } from "../test/fixtures";
 import { mockApi } from "../test/mockApi";
 import { renderApp, seedUser } from "../test/renderApp";
 
@@ -70,17 +70,18 @@ describe("страница материалов", () => {
     expect(await screen.findByRole("link", { name: material.title })).toBeInTheDocument();
   });
 
-  it("студенту не запрашивает материалы", async () => {
+  it("перенаправляет студента на его назначения", async () => {
     seedUser("student");
     const calls = mockApi({
       routes: {
-        "GET /api/auth/me": { body: { ...teacherUser, username: "student", role: "student" } },
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentList },
       },
     });
 
     const screen = renderApp(["/materials"]);
 
-    expect(await screen.findByText("Раздел студента пока не готов")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Мои назначения" })).toBeInTheDocument();
     expect(calls.some((call) => call.url.includes("/materials"))).toBe(false);
   });
 

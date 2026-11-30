@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, Navigate } from "react-router";
 
 import { deleteMaterial, listMaterials } from "../api/materials";
 import type { MaterialOut } from "../api/types";
@@ -12,18 +12,6 @@ import { useApiError } from "../hooks/useApiError";
 import { formatDateTime } from "../utils/format";
 
 const PAGE_SIZE = 20;
-
-function StudentPlaceholder() {
-  return (
-    <Card>
-      <h1 className="text-lg font-semibold">Раздел студента пока не готов</h1>
-      <p className="mt-2 text-sm text-slate-600">
-        В API ещё нет назначений и прохождения тестов, поэтому студенту пока нечего открывать. Доступны
-        только вход и регистрация.
-      </p>
-    </Card>
-  );
-}
 
 export function MaterialsPage() {
   const { user } = useAuth();
@@ -52,7 +40,7 @@ export function MaterialsPage() {
   const deleteError = useApiError(deleteMutation.error);
 
   if (user?.role === "student") {
-    return <StudentPlaceholder />;
+    return <Navigate to="/assignments" replace />;
   }
 
   const materials = materialsQuery.data?.items ?? [];

@@ -131,3 +131,44 @@ export interface CheckResult extends CheckItemRequest {
 export interface CheckResponse {
   answers: CheckResult[];
 }
+
+export interface UserSummaryOut {
+  id: string;
+  username: string;
+  full_name: string;
+  role: UserRole;
+}
+
+export interface UserListOut {
+  items: UserSummaryOut[];
+  total: number;
+}
+
+export interface AssignmentCreateRequest {
+  student_ids: string[];
+}
+
+export interface AssignmentOut {
+  id: string;
+  test_id: string;
+  student: UserSummaryOut;
+  created_at: string;
+}
+
+export interface AssignmentListOut {
+  items: AssignmentOut[];
+  total: number;
+}
+
+export interface MyAssignmentOut {
+  id: string;
+  test_id: string;
+  test_title: string;
+  test_status: TestStatus;
+  created_at: string;
+}
+
+export interface MyAssignmentListOut {
+  items: MyAssignmentOut[];
+  total: number;
+}

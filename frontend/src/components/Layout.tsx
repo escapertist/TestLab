@@ -24,12 +24,20 @@ export function Layout() {
           </Link>
           {user && (
             <nav className="flex items-center gap-4 text-sm">
-              <NavLink to="/materials" className={linkClass}>
-                Материалы
-              </NavLink>
-              <NavLink to="/answers/check" className={linkClass}>
-                Проверка ответов
-              </NavLink>
+              {user.role === "student" ? (
+                <NavLink to="/assignments" className={linkClass}>
+                  Мои назначения
+                </NavLink>
+              ) : (
+                <>
+                  <NavLink to="/materials" className={linkClass}>
+                    Материалы
+                  </NavLink>
+                  <NavLink to="/answers/check" className={linkClass}>
+                    Проверка ответов
+                  </NavLink>
+                </>
+              )}
             </nav>
           )}
           {user && (

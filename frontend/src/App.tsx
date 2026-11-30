@@ -9,7 +9,9 @@ import { AnswersCheckPage } from "./pages/AnswersCheckPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MaterialPage } from "./pages/MaterialPage";
 import { MaterialsPage } from "./pages/MaterialsPage";
+import { MyAssignmentsPage } from "./pages/MyAssignmentsPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { TestAssignmentsPage } from "./pages/TestAssignmentsPage";
 import { TestDetailPage } from "./pages/TestDetailPage";
 import { queryClient } from "./queryClient";
 
@@ -42,6 +44,8 @@ export function AppRoutes() {
         <Route path="/materials" element={<MaterialsPage />} />
         <Route path="/materials/:materialId" element={<MaterialPage />} />
         <Route path="/tests/:testId" element={<TestDetailPage />} />
+        <Route path="/tests/:testId/assignments" element={<TestAssignmentsPage />} />
+        <Route path="/assignments" element={<MyAssignmentsPage />} />
         <Route path="/answers/check" element={<AnswersCheckPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/materials" replace />} />
