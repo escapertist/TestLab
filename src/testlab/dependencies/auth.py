@@ -32,5 +32,13 @@ async def get_current_teacher(
     return service.require_teacher(user)
 
 
+def get_current_student(
+    user: User = Depends(get_current_user),
+    service: AuthService = Depends(get_auth_service),
+) -> User:
+    return service.require_student(user)
+
+
 CurrentUser = Annotated[User, Depends(get_current_user)]
 CurrentTeacher = Annotated[User, Depends(get_current_teacher)]
+CurrentStudent = Annotated[User, Depends(get_current_student)]

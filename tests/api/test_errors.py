@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from testlab.dependencies.material import get_file_storage
 from testlab.errors import (
+    AssignmentValidationError,
     ConflictError,
     LLMError,
     PersistenceError,
@@ -59,6 +60,21 @@ def test_question_validation_error_maps_to_400():
 
     assert response.status_code == 400
     assert response.json()["detail"] == "У закрытого вопроса должен быть ровно один верный вариант"
+
+
+def test_assignment_validation_error_maps_to_400():
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/assignment")
+    async def assignment() -> None:
+        raise AssignmentValidationError("Назначить тест можно только студенту")
+
+    with TestClient(app) as client:
+        response = client.get("/assignment")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Назначить тест можно только студенту"
 
 
 async def test_persistence_error_maps_to_500(app, client, teacher):
