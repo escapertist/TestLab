@@ -1,11 +1,20 @@
-import { within } from "@testing-library/react";
+import { waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { CheckItemRequest, MaterialOut } from "./api/types";
-import { loginResponse, material, teacherUser, testExample, testSummary } from "./test/fixtures";
+import type { AssignmentOut, CheckItemRequest, MaterialOut } from "./api/types";
+import {
+  assignmentItem,
+  loginResponse,
+  material,
+  secondAssignmentItem,
+  studentList,
+  teacherUser,
+  testExample,
+  testSummary,
+} from "./test/fixtures";
 import { jsonBody, mockApi } from "./test/mockApi";
-import { renderApp } from "./test/renderApp";
+import { renderApp, seedUser } from "./test/renderApp";
 
 describe("сценарий преподавателя целиком", () => {
   it("регистрация → вход → загрузка → генерация → скачивание → проверка → удаление → выход", async () => {
@@ -96,5 +105,59 @@ describe("сценарий преподавателя целиком", () => {
     expect(await screen.findByRole("heading", { name: "Вход в TestLab" })).toBeInTheDocument();
 
     expect(consoleError).not.toHaveBeenCalled();
+  });
+});
+
+describe("сценарий назначения теста", () => {
+  it("преподаватель назначает тест двум студентам и отменяет одного", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    const publishedTest = { ...testExample, status: "published" as const };
+    const testPath = `/api/tests/${testExample.id}`;
+    let assignments: AssignmentOut[] = [];
+
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}/assignments`]: () => ({
+          body: { items: assignments, total: assignments.length },
+        }),
+        [`POST ${testPath}/assignments`]: () => {
+          assignments = [assignmentItem, secondAssignmentItem];
+          return { status: 201, body: { items: assignments, total: assignments.length } };
+        },
+        [`DELETE /api/assignments/${assignmentItem.id}`]: () => {
+          assignments = [secondAssignmentItem];
+          return { status: 204 };
+        },
+        "GET /api/users": { body: studentList },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await user.click(await screen.findByRole("link", { name: "Назначения" }));
+
+    expect(await screen.findByText("Тест ещё никому не назначен")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "Назначить" })[0]);
+    const assignDialog = await screen.findByRole("dialog", { name: "Назначение теста" });
+    await user.click(within(assignDialog).getByRole("checkbox", { name: /Петров Иван/ }));
+    await user.click(within(assignDialog).getByRole("checkbox", { name: /Сидоров Пётр/ }));
+    await user.click(within(assignDialog).getByRole("button", { name: /Назначить \(2\)/ }));
+
+    expect(await screen.findByText("Назначение создано")).toBeInTheDocument();
+    expect(await screen.findByText("Петров Иван")).toBeInTheDocument();
+    expect(screen.getByText("Сидоров Пётр")).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: "Отменить" })[0]);
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Отменить назначение" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("Петров Иван")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Сидоров Пётр")).toBeInTheDocument();
   });
 });

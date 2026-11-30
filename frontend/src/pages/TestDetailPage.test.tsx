@@ -408,4 +408,33 @@ describe("вопросы черновика", () => {
     expect(screen.queryByRole("button", { name: /Изменить вопрос/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Добавить вопрос" })).not.toBeInTheDocument();
   });
+
+  it("показывает ссылку на назначения у черновика", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+
+    const link = await screen.findByRole("link", { name: "Назначения" });
+    expect(link).toHaveAttribute("href", `/tests/${testExample.id}/assignments`);
+  });
+
+  it("показывает ссылку на назначения у опубликованного теста", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: publishedTest },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+
+    expect(await screen.findByRole("link", { name: "Назначения" })).toBeInTheDocument();
+  });
 });

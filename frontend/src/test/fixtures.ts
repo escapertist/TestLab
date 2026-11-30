@@ -1,13 +1,18 @@
 import type {
+  AssignmentListOut,
+  AssignmentOut,
   LoginResponse,
   MaterialDetailOut,
   MaterialOut,
+  MyAssignmentListOut,
   QuestionDeletedOut,
   QuestionOut,
   TestListOut,
   TestOut,
   TestSummaryOut,
+  UserListOut,
   UserOut,
+  UserSummaryOut,
 } from "../api/types";
 
 export const teacherUser: UserOut = {
@@ -110,3 +115,47 @@ export const testList: TestListOut = { items: [testSummary, publishedTestSummary
 export const materialWithTest: MaterialDetailOut = { ...material, test: testExample };
 
 export const materialWithoutTest: MaterialDetailOut = { ...material, test: null };
+
+export const studentSummary: UserSummaryOut = {
+  id: "dddddddd-dddd-dddd-dddd-dddddddddddd",
+  username: "petrov",
+  full_name: "Петров Иван",
+  role: "student",
+};
+
+export const secondStudent: UserSummaryOut = {
+  id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+  username: "sidorov",
+  full_name: "Сидоров Пётр",
+  role: "student",
+};
+
+export const studentList: UserListOut = { items: [studentSummary, secondStudent], total: 2 };
+
+export const assignmentItem: AssignmentOut = {
+  id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+  test_id: testExample.id,
+  student: studentSummary,
+  created_at: "2026-11-24T10:30:00Z",
+};
+
+export const secondAssignmentItem: AssignmentOut = {
+  ...assignmentItem,
+  id: "12121212-1212-1212-1212-121212121212",
+  student: secondStudent,
+};
+
+export const assignmentList: AssignmentListOut = { items: [assignmentItem], total: 1 };
+
+export const myAssignmentList: MyAssignmentListOut = {
+  items: [
+    {
+      id: assignmentItem.id,
+      test_id: testExample.id,
+      test_title: testExample.title,
+      test_status: "published",
+      created_at: assignmentItem.created_at,
+    },
+  ],
+  total: 1,
+};

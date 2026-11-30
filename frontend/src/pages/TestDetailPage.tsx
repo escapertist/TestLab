@@ -230,6 +230,12 @@ export function TestDetailPage() {
                 : ACTION_LABELS.restore}
             </Button>
           )}
+          <Link
+            to={`/tests/${test.id}/assignments`}
+            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Назначения
+          </Link>
           <Button variant="danger" onClick={() => setDeleteOpen(true)}>
             Удалить
           </Button>
