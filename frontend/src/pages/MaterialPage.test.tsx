@@ -46,15 +46,17 @@ describe("карточка материала", () => {
 
     const screen = renderApp([`/materials/${material.id}`]);
 
-    expect(await screen.findByText("Черновиков пока нет")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Тесты (0)" })).toBeInTheDocument();
+    expect(await screen.findByText("Тестов пока нет")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Тесты" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Все тесты (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Черновики (0)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Добавить тест" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Создать тест" })).toBeInTheDocument();
     expect(screen.queryByText("Что такое первичный ключ?")).not.toBeInTheDocument();
     expect(screen.queryByText(/Эталонный ответ/)).not.toBeInTheDocument();
   });
 
-  it("показывает сводки тестов со счётчиком", async () => {
+  it("показывает сводки тестов со счётчиками на вкладках", async () => {
     seedUser();
     mockApi({
       routes: {
@@ -66,12 +68,18 @@ describe("карточка материала", () => {
 
     const screen = renderApp([`/materials/${material.id}`]);
 
-    expect(await screen.findByRole("heading", { name: "Тесты (2)" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Тесты" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Черновики (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Опубликованные (2)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Архив (2)" })).toBeInTheDocument();
     expect(screen.getByText(testSummary.title)).toBeInTheDocument();
     expect(screen.getByText(publishedTestSummary.title)).toBeInTheDocument();
     expect(screen.getByText("черновик")).toBeInTheDocument();
     expect(screen.getByText("опубликован")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Открыть" }).map((link) => link.getAttribute("href"))).toEqual([
+    const testLinks = screen
+      .getAllByRole("link")
+      .filter((link) => link.getAttribute("href")?.startsWith("/tests/"));
+    expect(testLinks.map((link) => link.getAttribute("href"))).toEqual([
       `/tests/${testSummary.id}`,
       `/tests/${publishedTestSummary.id}`,
     ]);
@@ -99,16 +107,28 @@ describe("карточка материала", () => {
   it("после генерации показывает новую сводку", async () => {
     const user = userEvent.setup();
     seedUser();
-    let testsCalls = 0;
+    let generated = false;
+    const secondDraft = {
+      ...testSummary,
+      id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      title: "Тест по второй лекции",
+    };
     const calls = mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${materialPath}`]: { body: materialWithTest },
-        "GET /api/tests": () => {
-          testsCalls += 1;
-          return { body: testsCalls === 1 ? { items: [testSummary], total: 1 } : testList };
+        "GET /api/tests": (call) => {
+          const params = new URL(call.url, "http://localhost").searchParams;
+          const status = params.get("status");
+          const all = generated ? [secondDraft, testSummary] : [testSummary];
+          const filtered = status ? all.filter((item) => item.status === status) : all;
+          const page = params.get("limit") === "1" ? filtered.slice(0, 1) : filtered;
+          return { body: { items: page, total: filtered.length } };
         },
-        [`POST ${generatePath}`]: { status: 201, body: testExample },
+        [`POST ${generatePath}`]: () => {
+          generated = true;
+          return { status: 201, body: testExample };
+        },
       },
     });
 
@@ -117,7 +137,7 @@ describe("карточка материала", () => {
     const dialog = screen.getByRole("dialog", { name: "Генерация теста" });
     await user.click(within(dialog).getByRole("button", { name: "Сгенерировать" }));
 
-    expect(await screen.findByRole("heading", { name: "Тесты (2)" })).toBeInTheDocument();
+    expect(await screen.findByText(secondDraft.title)).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const post = calls.find((call) => call.method === "POST");
     expect(jsonBody(post!)).toEqual({
@@ -250,6 +270,39 @@ describe("карточка материала", () => {
     expect(calls.some((call) => call.method === "DELETE")).toBe(true);
   });
 
+  it("показывает все тесты материала на вкладке «Все тесты»", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${materialPath}`]: { body: materialWithTest },
+        "GET /api/tests": (call) => {
+          const params = new URL(call.url, "http://localhost").searchParams;
+          const status = params.get("status");
+          const all = [testSummary, publishedTestSummary, archivedSummary];
+          const filtered = status ? all.filter((item) => item.status === status) : all;
+          const page = params.get("limit") === "1" ? filtered.slice(0, 1) : filtered;
+          return { body: { items: page, total: filtered.length } };
+        },
+      },
+    });
+
+    const screen = renderApp([`/materials/${material.id}`]);
+
+    expect(await screen.findByRole("tab", { name: "Все тесты (3)" })).toBeInTheDocument();
+    expect(screen.getByText(testSummary.title)).toBeInTheDocument();
+    expect(screen.getByText(publishedTestSummary.title)).toBeInTheDocument();
+    expect(screen.getByText(archivedSummary.title)).toBeInTheDocument();
+    expect(screen.queryByText(/Тест по материалу/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /^Опубликованные/ }));
+
+    expect(await screen.findByText(publishedTestSummary.title)).toBeInTheDocument();
+    expect(screen.queryByText(testSummary.title)).not.toBeInTheDocument();
+    expect(screen.queryByText(archivedSummary.title)).not.toBeInTheDocument();
+  });
+
   it("показывает архивные тесты только на вкладке архива", async () => {
     const user = userEvent.setup();
     seedUser();
@@ -268,9 +321,9 @@ describe("карточка материала", () => {
 
     expect(await screen.findByText(testSummary.title)).toBeInTheDocument();
     expect(screen.queryByText(archivedSummary.title)).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Черновики" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /^Все тесты/ })).toHaveAttribute("aria-selected", "true");
 
-    await user.click(screen.getByRole("tab", { name: "Архив" }));
+    await user.click(screen.getByRole("tab", { name: /^Архив/ }));
 
     expect(await screen.findByText(archivedSummary.title)).toBeInTheDocument();
     expect(screen.queryByText(testSummary.title)).not.toBeInTheDocument();
@@ -296,10 +349,10 @@ describe("карточка материала", () => {
     const screen = renderApp([`/materials/${material.id}`]);
     expect(await screen.findByText(testSummary.title)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Опубликованные" }));
+    await user.click(screen.getByRole("tab", { name: /^Опубликованные/ }));
 
     expect(await screen.findByText("Опубликованных тестов нет")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Черновики" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Черновики/ })).toBeInTheDocument();
   });
 
   it("сбрасывает страницу при смене вкладки", async () => {
@@ -330,7 +383,7 @@ describe("карточка материала", () => {
     await screen.findByText(/Страница 2 из 2/);
     expect(calls.filter((call) => call.url.includes("/api/tests")).some((call) => offsetOf(call) === "20")).toBe(true);
 
-    await user.click(screen.getByRole("tab", { name: "Архив" }));
+    await user.click(screen.getByRole("tab", { name: /^Архив/ }));
     const archivedCall = calls.filter((call) => statusOf(call) === "archived").at(-1);
     expect(offsetOf(archivedCall!)).toBe("0");
   });

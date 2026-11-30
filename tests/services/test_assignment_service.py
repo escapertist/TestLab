@@ -166,8 +166,32 @@ async def test_list_for_student_is_isolated(session):
 
     items = await service.list_for_student(carol.id)
 
-    assert [item.student_id for item in items] == [carol.id]
-    assert items[0].test.title == "Тест"
+    assert [item.assignment.student_id for item in items] == [carol.id]
+    assert items[0].assignment.test.title == "Тест"
+
+
+async def test_list_for_student_shows_attempt_state(session):
+    uow, alice, bob, carol, test = await build(session)
+    service = AssignmentService(uow)
+    created = await service.assign(alice.id, test.id, [bob.id, carol.id])
+    by_student = {item.student_id: item for item in created}
+    started = await uow.results.create(
+        Result(assignment_id=by_student[bob.id].id, status=ResultStatus.in_progress)
+    )
+    submitted = await uow.results.create(
+        Result(assignment_id=by_student[carol.id].id, status=ResultStatus.auto_checked)
+    )
+    await uow.commit()
+
+    bob_items = await service.list_for_student(bob.id)
+    carol_items = await service.list_for_student(carol.id)
+
+    assert bob_items[0].result is not None
+    assert bob_items[0].result.id == started.id
+    assert bob_items[0].result.status is ResultStatus.in_progress
+    assert carol_items[0].result is not None
+    assert carol_items[0].result.id == submitted.id
+    assert carol_items[0].result.status is ResultStatus.auto_checked
 
 
 async def test_cancel_removes_assignment(session):

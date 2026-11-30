@@ -46,6 +46,7 @@ class TestService:
             test = await self.uow.tests.create_with_questions(
                 Test(
                     material_id=material.id,
+                    material=material,
                     teacher_id=teacher_id,
                     title=title or generated.title,
                     generation_params=self._generation_params(text, closed_count, open_count, options_count),

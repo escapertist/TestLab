@@ -5,18 +5,27 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "../api/http";
 import { deleteMaterial, downloadMaterialFile, getMaterial } from "../api/materials";
 import { listTests } from "../api/tests";
-import type { TestStatus } from "../api/types";
 import { GenerateTestDialog } from "../components/GenerateTestDialog";
 import { Pagination } from "../components/Pagination";
 import { TestSummaryCard } from "../components/TestSummaryCard";
 import { Alert, Button, Card, ConfirmDialog } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
+import { useTestCounts } from "../hooks/useTestCounts";
 import { saveBlob } from "../download";
 import { formatDateTime } from "../utils/format";
 
 const TESTS_PAGE_SIZE = 20;
+const TAB_COUNTS = ["all", "draft", "published", "archived"] as const;
 
-const TEST_TABS: { status: TestStatus; label: string; emptyTitle: string; emptyHint: string }[] = [
+type TabStatus = (typeof TAB_COUNTS)[number];
+
+const TEST_TABS: { status: TabStatus; label: string; emptyTitle: string; emptyHint: string }[] = [
+  {
+    status: "all",
+    label: "Все тесты",
+    emptyTitle: "Тестов пока нет",
+    emptyHint: "Сгенерируйте тест по тексту PDF: модель составит закрытые и открытые вопросы с ответами.",
+  },
   {
     status: "draft",
     label: "Черновики",
@@ -41,7 +50,7 @@ export function MaterialPage() {
   const { materialId = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [status, setStatus] = useState<TestStatus>("draft");
+  const [status, setStatus] = useState<TabStatus>("all");
   const [offset, setOffset] = useState(0);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -55,9 +64,16 @@ export function MaterialPage() {
 
   const testsQuery = useQuery({
     queryKey: ["tests", materialId, status, offset],
-    queryFn: () => listTests({ materialId, status, limit: TESTS_PAGE_SIZE, offset }),
+    queryFn: () =>
+      listTests({
+        materialId,
+        status: status === "all" ? undefined : status,
+        limit: TESTS_PAGE_SIZE,
+        offset,
+      }),
     enabled: Boolean(materialId),
   });
+  const counts = useTestCounts(TAB_COUNTS, materialId);
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteMaterial(materialId),
@@ -152,9 +168,7 @@ export function MaterialPage() {
 
       <section aria-label="Тесты материала" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">
-            Тесты{testsQuery.data ? ` (${total})` : ""}
-          </h2>
+          <h2 className="text-lg font-semibold">Тесты</h2>
           <Button onClick={() => setGenerateOpen(true)}>Добавить тест</Button>
         </div>
 
@@ -178,6 +192,7 @@ export function MaterialPage() {
                 }`}
               >
                 {tab.label}
+                {counts[tab.status] === undefined ? "" : ` (${counts[tab.status]})`}
               </button>
             );
           })}
@@ -204,7 +219,7 @@ export function MaterialPage() {
           <Card className="text-center">
             <h3 className="text-lg font-semibold">{currentTab.emptyTitle}</h3>
             <p className="mt-2 text-sm text-slate-600">{currentTab.emptyHint}</p>
-            {status === "draft" && (
+            {(status === "all" || status === "draft") && (
               <Button className="mt-4" onClick={() => setGenerateOpen(true)}>
                 Создать тест
               </Button>

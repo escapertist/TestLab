@@ -129,6 +129,24 @@ async def test_full_attempt_flow(client, teacher, student):
     assert all("is_correct_auto" not in answer for answer in after_submit["answers"])
 
 
+async def test_closed_only_submit_waits_for_teacher(client, teacher, student):
+    test = await build_assigned_test(client, teacher, student, closed_count=1, open_count=0)
+    (closed,) = test["questions"]
+    correct_option = next(option for option in closed["options"] if option["is_correct"])
+    result = await started_attempt(client, student, test["assignment_id"])
+    await save_answer(
+        client, student, result["id"], closed["id"], {"selected_option_id": correct_option["id"]}
+    )
+
+    submitted = await submit(client, student, result["id"])
+
+    assert submitted.status_code == 200, submitted.text
+    body = submitted.json()
+    assert body["status"] == "auto_checked"
+    assert body["auto_score"] == closed["points"]
+    assert body["final_score"] is None
+
+
 async def test_answer_type_must_match_question(client, teacher, student):
     test = await build_assigned_test(client, teacher, student)
     closed, opened = test["questions"]

@@ -1,6 +1,7 @@
 export type UserRole = "teacher" | "student";
 export type TestStatus = "draft" | "published" | "archived";
 export type QuestionType = "closed" | "open";
+export type ResultStatus = "in_progress" | "auto_checked" | "graded";
 
 export interface UserOut {
   id: string;
@@ -69,6 +70,7 @@ export interface QuestionDeletedOut {
 export interface TestOut {
   id: string;
   material_id: string;
+  material_title: string;
   title: string;
   status: TestStatus;
   generation_params: Record<string, unknown>;
@@ -79,6 +81,7 @@ export interface TestOut {
 export interface TestSummaryOut {
   id: string;
   material_id: string;
+  material_title: string;
   title: string;
   status: TestStatus;
   created_at: string;
@@ -166,9 +169,52 @@ export interface MyAssignmentOut {
   test_title: string;
   test_status: TestStatus;
   created_at: string;
+  result_id: string | null;
+  result_status: ResultStatus | null;
 }
 
 export interface MyAssignmentListOut {
   items: MyAssignmentOut[];
   total: number;
+}
+
+export interface AttemptOptionOut {
+  id: string;
+  text: string;
+  order_index: number;
+}
+
+export interface AttemptQuestionOut {
+  id: string;
+  type: QuestionType;
+  text: string;
+  points: number;
+  order_index: number;
+  options: AttemptOptionOut[];
+}
+
+export interface AttemptAnswerOut {
+  question_id: string;
+  selected_option_id: string | null;
+  answer_text: string | null;
+}
+
+export interface AnswerSaveRequest {
+  selected_option_id?: string;
+  answer_text?: string;
+}
+
+export interface ResultOut {
+  id: string;
+  assignment_id: string;
+  test_id: string;
+  status: ResultStatus;
+  auto_score: number | null;
+  final_score: number | null;
+}
+
+export interface ResultDetailOut extends ResultOut {
+  test_title: string;
+  questions: AttemptQuestionOut[];
+  answers: AttemptAnswerOut[];
 }

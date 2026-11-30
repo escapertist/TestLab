@@ -201,7 +201,9 @@ export function TestDetailPage() {
             ← К материалу
           </Link>
           <h1 className="mt-1 text-xl font-semibold">{test.title}</h1>
-          <p className="text-sm text-slate-500">создан {formatDateTime(test.created_at)}</p>
+          <p className="text-sm text-slate-500">
+            Тест по материалу «{test.material_title}» · создан {formatDateTime(test.created_at)}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isDraft && (

@@ -116,17 +116,15 @@ class ResultService:
         return answer
 
     async def submit(self, student_id: str, result_id: str) -> AttemptDetail:
-        """Проверяет закрытые вопросы по единственному верному варианту."""
+        """Считает автооценку закрытых вопросов; итог выставляет только преподаватель."""
         detail = await self.get(student_id, result_id)
         if detail.result.status is not ResultStatus.in_progress:
             raise ConflictError(SUBMITTED_ATTEMPT_MESSAGE)
 
         answers = {answer.question_id: answer for answer in detail.answers}
         auto_score = 0.0
-        has_open = False
         for question in detail.test.questions:
             if question.type is QuestionType.open:
-                has_open = True
                 continue
             answer = answers.get(question.id)
             is_correct = answer is not None and self._is_correct(question, answer)
@@ -136,11 +134,7 @@ class ResultService:
                 answer.is_correct_auto = is_correct
 
         detail.result.auto_score = auto_score
-        if has_open:
-            detail.result.status = ResultStatus.auto_checked
-        else:
-            detail.result.status = ResultStatus.graded
-            detail.result.final_score = auto_score
+        detail.result.status = ResultStatus.auto_checked
 
         try:
             await self.uow.commit()

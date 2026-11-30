@@ -1,12 +1,16 @@
 import type {
   AssignmentListOut,
   AssignmentOut,
+  AttemptQuestionOut,
   LoginResponse,
   MaterialDetailOut,
   MaterialOut,
   MyAssignmentListOut,
+  MyAssignmentOut,
   QuestionDeletedOut,
   QuestionOut,
+  ResultDetailOut,
+  ResultOut,
   TestListOut,
   TestOut,
   TestSummaryOut,
@@ -87,6 +91,7 @@ export const questionDeletedWithTest: QuestionDeletedOut = { test_deleted: true 
 export const testExample: TestOut = {
   id: "88888888-8888-8888-8888-888888888888",
   material_id: material.id,
+  material_title: material.title,
   title: "Итоговый тест по лекции 3",
   status: "draft",
   generation_params: { model: "GigaChat-3-Ultra", closed_count: 1, open_count: 1, options_count: 2 },
@@ -97,6 +102,7 @@ export const testExample: TestOut = {
 export const testSummary: TestSummaryOut = {
   id: testExample.id,
   material_id: material.id,
+  material_title: material.title,
   title: testExample.title,
   status: "draft",
   created_at: testExample.created_at,
@@ -147,15 +153,111 @@ export const secondAssignmentItem: AssignmentOut = {
 
 export const assignmentList: AssignmentListOut = { items: [assignmentItem], total: 1 };
 
-export const myAssignmentList: MyAssignmentListOut = {
-  items: [
+export const myAssignment: MyAssignmentOut = {
+  id: assignmentItem.id,
+  test_id: testExample.id,
+  test_title: testExample.title,
+  test_status: "published",
+  created_at: assignmentItem.created_at,
+  result_id: null,
+  result_status: null,
+};
+
+export const myAssignmentList: MyAssignmentListOut = { items: [myAssignment], total: 1 };
+
+export const attemptClosedQuestion: AttemptQuestionOut = {
+  id: closedQuestion.id,
+  type: "closed",
+  text: closedQuestion.text,
+  points: closedQuestion.points,
+  order_index: closedQuestion.order_index,
+  options: [
     {
-      id: assignmentItem.id,
-      test_id: testExample.id,
-      test_title: testExample.title,
-      test_status: "published",
-      created_at: assignmentItem.created_at,
+      id: closedQuestion.options[0].id,
+      text: closedQuestion.options[0].text,
+      order_index: closedQuestion.options[0].order_index,
+    },
+    {
+      id: closedQuestion.options[1].id,
+      text: closedQuestion.options[1].text,
+      order_index: closedQuestion.options[1].order_index,
     },
   ],
-  total: 1,
+};
+
+export const attemptOpenQuestion: AttemptQuestionOut = {
+  id: openQuestion.id,
+  type: "open",
+  text: openQuestion.text,
+  points: openQuestion.points,
+  order_index: openQuestion.order_index,
+  options: [],
+};
+
+export const attemptId = "13131313-1313-1313-1313-131313131313";
+
+export const attemptDetail: ResultDetailOut = {
+  id: attemptId,
+  assignment_id: myAssignment.id,
+  test_id: testExample.id,
+  status: "in_progress",
+  auto_score: null,
+  final_score: null,
+  test_title: testExample.title,
+  questions: [attemptClosedQuestion, attemptOpenQuestion],
+  answers: [],
+};
+
+export const submittedAttemptDetail: ResultDetailOut = {
+  ...attemptDetail,
+  status: "auto_checked",
+  auto_score: 1,
+  answers: [
+    {
+      question_id: attemptClosedQuestion.id,
+      selected_option_id: attemptClosedQuestion.options[0].id,
+      answer_text: null,
+    },
+    {
+      question_id: attemptOpenQuestion.id,
+      selected_option_id: null,
+      answer_text: "Ответ студента",
+    },
+  ],
+};
+
+export const startedAttempt: ResultOut = {
+  id: attemptId,
+  assignment_id: myAssignment.id,
+  test_id: testExample.id,
+  status: "in_progress",
+  auto_score: null,
+  final_score: null,
+};
+
+export const submittedAttempt: ResultOut = {
+  ...startedAttempt,
+  status: "auto_checked",
+  auto_score: 1,
+};
+
+export const continuedAssignment: MyAssignmentOut = {
+  ...myAssignment,
+  id: "14141414-1414-1414-1414-141414141414",
+  test_title: "Тест в процессе",
+  result_id: attemptId,
+  result_status: "in_progress",
+};
+
+export const submittedAssignment: MyAssignmentOut = {
+  ...myAssignment,
+  id: "15151515-1515-1515-1515-151515151515",
+  test_title: "Сданный тест",
+  result_id: submittedAttemptDetail.id,
+  result_status: "auto_checked",
+};
+
+export const myAssignmentsInThreeStates: MyAssignmentListOut = {
+  items: [myAssignment, continuedAssignment, submittedAssignment],
+  total: 3,
 };

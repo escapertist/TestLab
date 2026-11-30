@@ -113,6 +113,7 @@ class TestOut(BaseModel):
 
     id: UUID
     material_id: UUID
+    material_title: str
     title: str
     status: TestStatus
     generation_params: dict
@@ -127,6 +128,7 @@ class TestSummaryOut(BaseModel):
 
     id: UUID
     material_id: UUID
+    material_title: str
     title: str
     status: TestStatus
     created_at: UtcDatetime

@@ -54,11 +54,13 @@ async def list_my_assignments(
     return MyAssignmentListOut(
         items=[
             MyAssignmentOut(
-                id=item.id,
-                test_id=item.test_id,
-                test_title=item.test.title,
-                test_status=item.test.status,
-                created_at=item.created_at,
+                id=item.assignment.id,
+                test_id=item.assignment.test_id,
+                test_title=item.assignment.test.title,
+                test_status=item.assignment.test.status,
+                created_at=item.assignment.created_at,
+                result_id=item.result.id if item.result is not None else None,
+                result_status=item.result.status if item.result is not None else None,
             )
             for item in items
         ],

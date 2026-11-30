@@ -26,12 +26,15 @@ export function Layout() {
             <nav className="flex items-center gap-4 text-sm">
               {user.role === "student" ? (
                 <NavLink to="/assignments" className={linkClass}>
-                  Мои назначения
+                  Тесты
                 </NavLink>
               ) : (
                 <>
                   <NavLink to="/materials" className={linkClass}>
                     Материалы
+                  </NavLink>
+                  <NavLink to="/tests" className={linkClass}>
+                    Тесты
                   </NavLink>
                   <NavLink to="/answers/check" className={linkClass}>
                     Проверка ответов

@@ -89,36 +89,35 @@ export function MaterialsPage() {
 
       {materials.length > 0 && (
         <>
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Название</th>
-                  <th className="px-4 py-3 font-medium">Файл</th>
-                  <th className="px-4 py-3 font-medium">Загружен</th>
-                  <th className="px-4 py-3 text-right font-medium">Действия</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {materials.map((material) => (
-                  <tr key={material.id}>
-                    <td className="px-4 py-3 font-medium">
-                      <Link to={`/materials/${material.id}`} className="hover:underline">
-                        {material.title}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-slate-500">{material.filename}</td>
-                    <td className="px-4 py-3 text-slate-500">{formatDateTime(material.created_at)}</td>
-                    <td className="px-4 py-3 text-right">
-                      <Button variant="ghost" onClick={() => setPendingDelete(material)}>
-                        Удалить
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="space-y-3">
+            {materials.map((material) => (
+              <li
+                key={material.id}
+                className="relative rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300 hover:shadow"
+              >
+                {/* Ссылка наложена на всю карточку: кликабельна любая область, а кнопка удаления выше неё. */}
+                <Link
+                  to={`/materials/${material.id}`}
+                  aria-label={`Открыть материал «${material.title}»`}
+                  className="absolute inset-0 rounded-xl"
+                />
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-semibold text-slate-900">{material.title}</h2>
+                    <p className="mt-1 text-xs text-slate-500">{material.filename}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      загружен {formatDateTime(material.created_at)}
+                    </p>
+                  </div>
+                  <div className="relative z-10">
+                    <Button variant="ghost" onClick={() => setPendingDelete(material)}>
+                      Удалить
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
           <Pagination
             total={materialsQuery.data?.total ?? materials.length}
             offset={offset}

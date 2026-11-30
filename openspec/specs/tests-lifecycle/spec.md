@@ -38,7 +38,7 @@
 
 #### Scenario: Элемент списка без вопросов
 - **WHEN** клиент получает список тестов
-- **THEN** элемент содержит `id`, `material_id`, `title`, `status`, `created_at` и не содержит `questions`
+- **THEN** элемент содержит `id`, `material_id`, `material_title`, `title`, `status`, `created_at` и не содержит `questions`
 
 ### Requirement: Фильтры списка тестов
 `GET /tests` SHALL поддерживать необязательные фильтры `material_id` и `status`: `material_id` ограничивает выборку тестами этого материала, `status` — тестами в этом статусе, вместе — их пересечением. `total` считает отфильтрованное количество.
@@ -68,11 +68,12 @@
 - **THEN** ответ `200` содержит `items: []` и `total=0`
 
 ### Requirement: Тест отдаётся с вопросами
-`GET /tests/{test_id}` SHALL возвращать `200` с тестом: `id`, `material_id`, `title`, `status`, `generation_params`, `created_at` и `questions` в порядке `order_index`, с вариантами у закрытых вопросов и `reference_answer` у открытых.
+`GET /tests/{test_id}` SHALL возвращать `200` с тестом: `id`, `material_id`, `material_title`, `title`, `status`, `generation_params`, `created_at` и `questions` в порядке `order_index`, с вариантами у закрытых вопросов и `reference_answer` у открытых. `material_title` — название материала, по которому сгенерирован тест.
 
 #### Scenario: Карточка своего теста
 - **WHEN** преподаватель запрашивает свой тест
 - **THEN** ответ `200` содержит тест со всеми вопросами, вариантами и эталонными ответами
+- **AND** `material_title` совпадает с названием материала этого теста
 
 #### Scenario: Порядок вопросов
 - **WHEN** у теста вопросы с `order_index` 1..7

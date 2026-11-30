@@ -173,10 +173,36 @@ async def test_my_assignments_shows_own_tests_only(client, teacher, student):
     body = response.json()
     assert body["total"] == 1
     item = body["items"][0]
-    assert set(item) == {"id", "test_id", "test_title", "test_status", "created_at"}
+    assert set(item) == {
+        "id",
+        "test_id",
+        "test_title",
+        "test_status",
+        "created_at",
+        "result_id",
+        "result_status",
+    }
     assert item["test_id"] == test["id"]
     assert item["test_title"] == test["title"]
     assert item["test_status"] == "published"
+    assert item["result_id"] is None
+    assert item["result_status"] is None
+
+
+async def test_my_assignments_shows_attempt_state(client, teacher, student):
+    test = await make_test(client, teacher)
+    assignment_id = (await assign(client, teacher, test["id"], [student["id"]])).json()["items"][0]["id"]
+
+    started = await client.post(f"/assignments/{assignment_id}/start", headers=student["headers"])
+    assert started.status_code == 201, started.text
+    started_item = (await client.get("/assignments/my", headers=student["headers"])).json()["items"][0]
+    assert started_item["result_id"] == started.json()["id"]
+    assert started_item["result_status"] == "in_progress"
+
+    await client.post(f"/results/{started.json()['id']}/submit", headers=student["headers"])
+    submitted_item = (await client.get("/assignments/my", headers=student["headers"])).json()["items"][0]
+    assert submitted_item["result_id"] == started.json()["id"]
+    assert submitted_item["result_status"] == "auto_checked"
 
 
 async def test_my_assignments_keeps_archived_test(client, teacher, student):

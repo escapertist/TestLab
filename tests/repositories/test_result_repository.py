@@ -115,3 +115,16 @@ async def test_has_for_test_distinguishes_assigned_test(session):
     await make_attempt(uow, test, student)
 
     assert await uow.assignments.has_for_test(test.id) is True
+
+
+async def test_list_by_assignment_ids_returns_attempts_of_passed_assignments(session):
+    uow, test, student, other = await seed(session)
+    first, first_result = await make_attempt(uow, test, student)
+    second, second_result = await make_attempt(uow, test, other)
+
+    found = await uow.results.list_by_assignment_ids([first.id, second.id, "unknown"])
+
+    assert set(found) == {first.id, second.id}
+    assert found[first.id].id == first_result.id
+    assert found[second.id].id == second_result.id
+    assert await uow.results.list_by_assignment_ids([]) == {}
