@@ -7,13 +7,14 @@ from sqlalchemy import func, select
 
 from testlab.config.app_config import settings
 from testlab.errors import ConflictError, LLMError, NotFoundError, PersistenceError
-from testlab.models.enums import TestStatus
+from testlab.models.assignment import Assignment
+from testlab.models.enums import TestStatus, UserRole
 from testlab.models.material import Material
 from testlab.models.test import Question, Test
 from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
 from testlab.services.material import MaterialService
-from testlab.services.test import TestService
+from testlab.services.test import ASSIGNED_TEST_MESSAGE, TestService
 from tests.helpers import FakeLLM
 
 TEXT = "текст материала"
@@ -285,6 +286,45 @@ async def test_restore_requires_archive(session_maker, storage, fake_llm):
         await service.publish(teacher_id, test.id)
         with pytest.raises(ConflictError, match="только для теста в архиве"):
             await service.restore(teacher_id, test.id)
+
+
+async def test_restore_assigned_test_conflicts(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+        await service.publish(teacher_id, test.id)
+        uow = UnitOfWork(session)
+        student = await uow.users.create(
+            User(username="student", password_hash="x", full_name="Студент", role=UserRole.student)
+        )
+        await uow.assignments.create_batch([Assignment(test_id=test.id, student_id=student.id)])
+        await uow.commit()
+        await service.archive(teacher_id, test.id)
+
+        with pytest.raises(ConflictError, match=ASSIGNED_TEST_MESSAGE):
+            await service.restore(teacher_id, test.id)
+
+        assert (await service.get_test(teacher_id, test.id)).status is TestStatus.archived
+
+
+async def test_restore_after_cancelling_assignments(session_maker, storage, fake_llm):
+    async with session_maker() as session:
+        service, teacher_id, material_id = await make_service(session, storage, fake_llm)
+        test = await generate(service, teacher_id, material_id)
+        await service.publish(teacher_id, test.id)
+        uow = UnitOfWork(session)
+        student = await uow.users.create(
+            User(username="student", password_hash="x", full_name="Студент", role=UserRole.student)
+        )
+        assignment = (await uow.assignments.create_batch([Assignment(test_id=test.id, student_id=student.id)]))[0]
+        await uow.commit()
+        await service.archive(teacher_id, test.id)
+        await uow.assignments.delete(assignment)
+        await uow.commit()
+
+        restored = await service.restore(teacher_id, test.id)
+
+        assert restored.status is TestStatus.draft
 
 
 async def test_delete_test_in_any_status(session_maker, storage, fake_llm):

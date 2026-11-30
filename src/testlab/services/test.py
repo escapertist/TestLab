@@ -10,6 +10,8 @@ from testlab.models.enums import QuestionType, TestStatus
 from testlab.models.test import ClosedQuestionOption, Question, Test
 from testlab.repositories.uow import UnitOfWork
 
+ASSIGNED_TEST_MESSAGE = "Тест уже назначен студентам: вернуть его в черновик нельзя"
+
 
 class TestService:
     def __init__(self, uow: UnitOfWork, storage: FileStorage, llm: TestGenerator) -> None:
@@ -104,9 +106,15 @@ class TestService:
                 self._require_published(test)
             case TestStatus.draft:
                 self._require_archived(test)
+                await self._require_no_assignments(test)
         test.status = target
         await self._commit()
         return test
+
+    async def _require_no_assignments(self, test: Test) -> None:
+        """Назначенный тест неизменяем: черновик открыл бы правку вопросов и вариантов."""
+        if await self.uow.assignments.has_for_test(test.id):
+            raise ConflictError(ASSIGNED_TEST_MESSAGE)
 
     async def _require_test(self, teacher_id: str, test_id: str) -> Test:
         test = await self.uow.tests.get_by_id_and_teacher(test_id, teacher_id)

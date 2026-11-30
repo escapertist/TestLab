@@ -5,14 +5,16 @@ from sqlalchemy import func, select
 
 from testlab.errors import AssignmentValidationError, ConflictError, NotFoundError
 from testlab.models.assignment import Assignment
-from testlab.models.enums import TestStatus, UserRole
+from testlab.models.enums import ResultStatus, TestStatus, UserRole
 from testlab.models.material import Material
+from testlab.models.result import Result
 from testlab.models.test import Test
 from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
 from testlab.services.assignment import (
     DUPLICATE_ASSIGNMENT_MESSAGE,
     NOT_STUDENT_MESSAGE,
+    SUBMITTED_ATTEMPT_MESSAGE,
     UNKNOWN_STUDENT_MESSAGE,
     AssignmentService,
 )
@@ -213,3 +215,30 @@ async def test_cancelled_student_can_be_assigned_again(session):
 
     assert len(again) == 1
     assert await count(session, Assignment) == 1
+
+
+async def test_cancel_of_submitted_attempt_conflicts(session):
+    uow, alice, bob, _, test = await build(session)
+    service = AssignmentService(uow)
+    created = await service.assign(alice.id, test.id, [bob.id])
+    await uow.results.create(Result(assignment_id=created[0].id, status=ResultStatus.auto_checked))
+    await uow.commit()
+
+    with pytest.raises(ConflictError, match=SUBMITTED_ATTEMPT_MESSAGE):
+        await service.cancel(alice.id, created[0].id)
+
+    assert await count(session, Assignment) == 1
+    assert await count(session, Result) == 1
+
+
+async def test_cancel_of_started_attempt_removes_it(session):
+    uow, alice, bob, _, test = await build(session)
+    service = AssignmentService(uow)
+    created = await service.assign(alice.id, test.id, [bob.id])
+    await uow.results.create(Result(assignment_id=created[0].id))
+    await uow.commit()
+
+    await service.cancel(alice.id, created[0].id)
+
+    assert await count(session, Assignment) == 0
+    assert await count(session, Result) == 0

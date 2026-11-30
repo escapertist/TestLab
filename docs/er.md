@@ -75,12 +75,12 @@ erDiagram
     results {
         uuid id PK
         uuid assignment_id FK
-        int test_version
         string status
         numeric auto_score
         numeric final_score
         uuid graded_by FK
         timestamp graded_at
+        timestamp created_at
     }
 
     answers {
@@ -97,3 +97,11 @@ erDiagram
         timestamp created_at
     }
 ```
+
+Уникальность: `assignments (test_id, student_id)`, `results (assignment_id)` — одна попытка на
+назначение, `answers (result_id, question_id)` — один ответ на вопрос попытки.
+
+Каскады (`ON DELETE CASCADE`): `materials → tests → questions → closed_question_options`,
+`tests → assignments → results → answers`, `questions → answers`. Удаление теста уносит назначения,
+попытки и ответы; удаление материала — тесты и всё, что ниже. У `results.graded_by` — `ON DELETE
+SET NULL`.

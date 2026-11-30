@@ -45,6 +45,10 @@ class AssignmentValidationError(DomainError):
     """Студент не найден или у него не та роль."""
 
 
+class AnswerValidationError(DomainError):
+    """Ответ не соответствует типу вопроса или его вариантам."""
+
+
 class UploadTooLargeError(DomainError):
     pass
 
@@ -71,6 +75,7 @@ _STATUS_BY_ERROR: dict[type[Exception], int] = {
     MaterialValidationError: 400,
     QuestionValidationError: 400,
     AssignmentValidationError: 400,
+    AnswerValidationError: 400,
     UploadTooLargeError: 413,
     LLMError: 502,
     PersistenceError: 500,
