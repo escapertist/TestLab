@@ -123,27 +123,44 @@
 
 <!-- enums для Assignment.status нет; полный набор значений из docs/API.md не определён. -->
 
-### `ResultOut` (план)
+### `ResultOut`
 
 - `id` — UUID
 - `assignment_id` — UUID
-- `test_version` — int (пока всегда 1)
-- `status` — str (`in_progress` | `auto_checked` | `graded`)
+- `test_id` — UUID
+- `status` — `in_progress` | `auto_checked` | `graded`
 - `auto_score` — float | null
 - `final_score` — float | null
 
-### `AnswerOut` (план)
+### `TeacherResultOut` = `ResultOut` + проверка
+
+- `test_title` — str
+- `student` — `UserSummaryOut`
+- `graded_at` — datetime | null
+- `created_at` — datetime
+
+### `TeacherAnswerOut`
 
 - `id` — UUID
-- `result_id` — UUID
 - `question_id` — UUID
-- `answer_text` — str | null
 - `selected_option_id` — UUID | null
+- `answer_text` — str | null
 - `is_correct_auto` — bool | null
-- `llm_score` — float | null
+- `llm_score` — float | null: `points` при верном ответе модели, иначе `0`
 - `llm_feedback` — str | null
 - `teacher_score` — float | null
 - `teacher_comment` — str | null
+
+### `ResultReviewOut` = `TeacherResultOut` + `items`
+
+- `items` — `[{question: QuestionOut, answer: TeacherAnswerOut | null}]`: по элементу на каждый вопрос
+  теста, `answer: null` — студент не отвечал
+
+### `AnswerGradeRequest`
+
+- `teacher_score` — float >= 0; верхняя граница — `points` вопроса
+- `teacher_comment` — str | null
+- `extra="forbid"`
 
 ## 2. Аутентификация
 
@@ -486,9 +503,10 @@
   выставляет преподаватель, в том числе когда открытых вопросов нет
 - **Ошибки:** `401`, `403`, `404`, `409` — уже сдана
 - **Комментарий:** `auto_score` — сумма `points` закрытых вопросов с верным вариантом, вопрос без
-  ответа даёт `0`; модель не вызывается, поэтому сдача не зависит от GigaChat. Пустая попытка
-  разрешена: `auto_score = 0`. `graded` и `final_score` появляются только после проверки
-  преподавателем — раздел 9 (план).
+  ответа даёт `0`; для закрытых модель не вызывается. Открытые ответы проверяются моделью best-effort:
+  `llm_score` = `points` или `0`, `llm_feedback` — комментарий; сбой модели не блокирует сдачу и
+  оставляет `llm_*` пустыми. Пустая попытка разрешена: `auto_score = 0`. `graded` и `final_score`
+  появляются только после проверки преподавателем — раздел 9.
 
 ## 9. Проверка ответов
 
@@ -509,39 +527,54 @@
 
 ### 9.2 `GET /results?test_id=&assignment_id=&status=&limit=&offset=` — попытки по своим тестам, чтобы видеть, что сдано и что ждёт проверки
 
-**план** · `200`
+**реализовано** · `200`
 
-- **Request:** query `test_id`, `assignment_id`, `status`, `limit`, `offset`
-- **Response:** `200` → `{items: ResultOut[], total: int}`, только по своим тестам
+- **Request:** query `test_id` (UUID), `assignment_id` (UUID), `status`, `limit` 1..100 (по умолчанию
+  20), `offset` >= 0
+- **Response:** `200` → `{items: TeacherResultOut[], total: int}`; элемент — `{id, assignment_id,
+  test_id, test_title, student, status, auto_score, final_score, graded_at, created_at}`,
+  `student` — `UserSummaryOut`
 - **Ошибки:** `401`, `403`, `422`
+- **Комментарий:** только попытки тестов преподавателя; порядок — `created_at` по убыванию, затем `id`.
 
-### 9.3 `GET /results/{result_id}/answers` — ответы попытки с правильными вариантами, чтобы преподаватель проверил открытые
+### 9.3 `GET /results/{result_id}/answers` — попытка для проверки: вопросы с эталоном и сохранённые ответы
 
-**план** · `200`
+**реализовано** · `200`
 
 - **Request:** path `result_id` (UUID)
-- **Response:** `200` → `AnswerOut[]`, для teacher дополнительно правильные варианты/эталон
-- **Ошибки:** `401`, `403`, `404`
-- **Комментарий:** «с правильными вариантами» не определено: отдельные поля в `AnswerOut` или
-  вложенный `question`.
+- **Response:** `200` → `ResultReviewOut`: поля `TeacherResultOut` плюс `items: [{question:
+  QuestionOut, answer: TeacherAnswerOut | null}]`; `TeacherAnswerOut` = `{id, question_id,
+  selected_option_id?, answer_text?, is_correct_auto?, llm_score?, llm_feedback?, teacher_score?,
+  teacher_comment?}`
+- **Ошибки:** `401`, `403`, `404` — нет или чужое
+- **Комментарий:** читается в любом статусе попытки; `answer: null`, если студент не отвечал.
+  `QuestionOut` отдаёт эталон и `is_correct` вариантов, поэтому отдельный `AnswerOut` с правильными
+  вариантами не нужен.
 
-### 9.4 `PATCH /answers/{answer_id}` — ставит оценку и комментарий преподавателя к ответу
+### 9.4 `PATCH /answers/{answer_id}` — ставит оценку и комментарий преподавателя к открытому ответу
 
-**план** · `200`
+**реализовано** · `200`
 
-- **Request:** JSON `{"teacher_score": 2.0, "teacher_comment": "..."}`
-- **Response:** `200` → `AnswerOut` с `teacher_score`, `teacher_comment`, `llm_score`, `llm_feedback`
-- **Ошибки:** `401`, `403`, `404`, `422`
-- **Комментарий:** проверка «вопрос открытый» и диапазон `teacher_score` не описаны — вероятно `400`.
+- **Request:** JSON `AnswerGradeRequest` — `{"teacher_score": 0.5, "teacher_comment": "..."}`;
+  `extra="forbid"`, `teacher_score >= 0`
+- **Response:** `200` → `TeacherAnswerOut` с `teacher_score`, `teacher_comment`, `llm_score`,
+  `llm_feedback`
+- **Ошибки:** `400` — закрытый ответ или `teacher_score` больше `points` вопроса, `401`, `403`,
+  `404` — ответа нет или он чужой, `409` — попытка `in_progress` или `graded`, `422` — невалидное тело
+- **Комментарий:** верхняя граница `teacher_score` — `points` вопроса, проверяется в сервисе;
+  повторный `PATCH` перезаписывает оценку.
 
-### 9.5 `POST /results/{result_id}/grade` — фиксирует итог: складывает автооценку с оценками преподавателя
+### 9.5 `POST /results/{result_id}/grade` — фиксирует итог: складывает автооценку с оценками открытых ответов
 
-**план** · `200`
+**реализовано** · `200`
 
 - **Request:** без тела
-- **Response:** `200` → `{id, status: "graded", auto_score, final_score, graded_by, graded_at}`;
-  `final_score = auto_score + сумма(teacher_score)`, назначение переходит в `graded`
-- **Ошибки:** `400` — не все открытые ответы оценены, `401`, `403`, `404`
+- **Response:** `200` → `TeacherResultOut`: `status: "graded"`, `final_score = auto_score +
+  Σ teacher_score`, заполненный `graded_at`
+- **Ошибки:** `400` — не все отвеченные открытые ответы оценены, `401`, `403`, `404`, `409` — попытка
+  `in_progress` или уже `graded`
+- **Комментарий:** открытый вопрос без сохранённого ответа даёт `0` и не блокирует итог; `graded_by`
+  заполняется текущим преподавателем, `graded_at` — временем фиксации.
 
 ## 10. Служебные
 
@@ -560,6 +593,6 @@
 2. `points` у вопросов: решено — всегда `1.0`, поле не редактируется и в ответах остаётся.
 3. «Рубрики» из спек `materials`/`tests-lifecycle`: в коде нет ни таблицы, ни схемы, ни замены `reference_answer`.
 4. Порядок `400`/`409` у `POST /materials/{material_id}/tests` после ослабления правила `409`.
-5. Блок «план» (назначения, прохождение, проверка, `/health`) — нет change-артефактов, нужен
-   отдельный `/openspec-propose` на каждый блок.
+5. Проверка преподавателем реализована в change `teacher-grading`; `/health` остаётся планом и ждёт
+   отдельного change.
 6. `GET /users` — без него назначение теста не собрать: список студентов брать негде.

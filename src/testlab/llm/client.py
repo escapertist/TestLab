@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from testlab.config.llm_config import LLMConfig
 from testlab.errors import LLMError, LLMResponseError
-from testlab.llm.output import Test
+from testlab.llm.output import Test, Verdict
 from testlab.llm.prompt import SYSTEM_PROMPT, build_check_prompt, build_generation_prompt
 from testlab.models.enums import QuestionType
 
@@ -52,12 +52,17 @@ class AnswerChecker:
         self._config = config
 
     async def check_answer(self, question: str, correct_answer: str, user_answer: str) -> bool:
+        verdict = await self.review_answer(question, correct_answer, user_answer)
+        return verdict.is_correct
+
+    async def review_answer(self, question: str, correct_answer: str, user_answer: str) -> Verdict:
+        """Вердикт вместе с комментарием: используется предварительной проверкой попытки."""
         _require_credentials(self._config)
         prompt = build_check_prompt(question, correct_answer, user_answer)
         verdict = await _call(self._chain, prompt, "GigaChat вернул некорректный вердикт")
         if verdict is None:
             raise LLMResponseError("GigaChat не вернул вердикт")
-        return verdict.is_correct
+        return verdict
 
 
 async def _call(chain: Runnable, prompt: str, response_error: str) -> Any:

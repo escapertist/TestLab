@@ -36,3 +36,7 @@ class Verdict(BaseModel):
     model_config = ConfigDict(title="check_answer")
 
     is_correct: bool = Field(description="Верен ли ответ учащегося")
+    feedback: str | None = Field(
+        default=None,
+        description="Короткий комментарий: что не так с ответом или почему он верен",
+    )
