@@ -1,8 +1,9 @@
 """Адаптеры GigaChat: промпт, структурированный вызов и маппинг ошибок."""
 
+import asyncio
 from typing import Any
 
-from gigachat.exceptions import GigaChatException
+from gigachat.exceptions import GigaChatException, RateLimitError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
@@ -13,6 +14,9 @@ from testlab.errors import LLMError, LLMResponseError
 from testlab.llm.output import Test, Verdict
 from testlab.llm.prompt import SYSTEM_PROMPT, build_check_prompt, build_generation_prompt
 from testlab.models.enums import QuestionType
+
+MAX_CALL_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 2.0
 
 
 class TestGenerator:
@@ -66,13 +70,21 @@ class AnswerChecker:
 
 
 async def _call(chain: Runnable, prompt: str, response_error: str) -> Any:
+    """Вызов модели с повтором на лимит частоты: `429` — единственная ошибка, которую ждём."""
     messages = [SystemMessage(SYSTEM_PROMPT), HumanMessage(prompt)]
-    try:
-        return await chain.ainvoke(messages)
-    except (ValidationError, OutputParserException) as error:
-        raise LLMResponseError(response_error) from error
-    except GigaChatException as error:
-        raise LLMError(f"GigaChat не ответил: {error}") from error
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            return await chain.ainvoke(messages)
+        except (ValidationError, OutputParserException) as error:
+            raise LLMResponseError(response_error) from error
+        except RateLimitError as error:
+            if attempt >= MAX_CALL_ATTEMPTS:
+                raise LLMError(f"GigaChat не ответил: {error}") from error
+            await asyncio.sleep(error.retry_after or RETRY_DELAY_SECONDS * attempt)
+        except GigaChatException as error:
+            raise LLMError(f"GigaChat не ответил: {error}") from error
 
 
 def _require_credentials(config: LLMConfig) -> None:

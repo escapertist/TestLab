@@ -9,15 +9,22 @@ import {
   attemptDetail,
   attemptId,
   attemptOpenQuestion,
+  gradedReviewDetail,
+  gradedTeacherResult,
   loginResponse,
   material,
   myAssignment,
+  openQuestion,
+  openTeacherAnswer,
+  reviewDetail,
   secondAssignmentItem,
   startedAttempt,
   studentList,
   studentUser,
   submittedAttempt,
   submittedAttemptDetail,
+  teacherResult,
+  teacherResultList,
   teacherUser,
   testExample,
   testSummary,
@@ -244,5 +251,64 @@ describe("сценарий прохождения теста студентом"
     await user.click(screen.getByRole("link", { name: "Тесты" }));
 
     expect(await screen.findByRole("link", { name: "Просмотреть ответы" })).toBeInTheDocument();
+  });
+});
+
+describe("сценарий проверки работы преподавателем", () => {
+  it("открывает сданную работу, оценивает ответ и выставляет итог", async () => {
+    const user = userEvent.setup();
+    seedUser();
+    let saved = false;
+    let graded = false;
+    const scoredOpenAnswer = { ...openTeacherAnswer, teacher_score: 1, teacher_comment: "Верно" };
+    const scoredReview = {
+      ...reviewDetail,
+      items: [reviewDetail.items[0], { question: openQuestion, answer: scoredOpenAnswer }],
+    };
+
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        "GET /api/results": () => ({
+          body: graded ? { items: [gradedTeacherResult], total: 1 } : teacherResultList,
+        }),
+        [`GET /api/results/${attemptId}/answers`]: () => ({
+          body: graded ? gradedReviewDetail : saved ? scoredReview : reviewDetail,
+        }),
+        [`PATCH /api/answers/${openTeacherAnswer.id}`]: () => {
+          saved = true;
+          return { body: scoredOpenAnswer };
+        },
+        [`POST /api/results/${attemptId}/grade`]: () => {
+          graded = true;
+          return { body: gradedTeacherResult };
+        },
+      },
+    });
+
+    const screen = renderApp(["/grading"]);
+
+    await user.click(
+      await screen.findByRole("link", {
+        name: `Проверить работу: ${teacherResult.student.full_name}`,
+      }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: reviewDetail.test_title }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("INNER отдаёт только совпадения")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Балл"), "1");
+    await user.type(screen.getByLabelText("Комментарий"), "Верно");
+    await user.click(screen.getByRole("button", { name: "Сохранить оценку" }));
+    expect(await screen.findByText(/Сохранено: 1/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Выставить итог" }));
+    expect(await screen.findByText("Работа проверена")).toBeInTheDocument();
+    expect(screen.getByText(/Итоговый балл: 2/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: "← К проверке работ" }));
+    expect(await screen.findByText("оценено")).toBeInTheDocument();
+    expect(screen.getByText(/итог: 2/)).toBeInTheDocument();
   });
 });

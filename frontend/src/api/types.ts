@@ -218,3 +218,45 @@ export interface ResultDetailOut extends ResultOut {
   questions: AttemptQuestionOut[];
   answers: AttemptAnswerOut[];
 }
+
+export interface TeacherResultOut extends ResultOut {
+  test_title: string;
+  student: UserSummaryOut;
+  graded_at: string | null;
+  created_at: string;
+}
+
+export interface ResultListOut {
+  items: TeacherResultOut[];
+  total: number;
+}
+
+export interface TeacherAnswerOut {
+  id: string;
+  question_id: string;
+  selected_option_id: string | null;
+  answer_text: string | null;
+  is_correct_auto: boolean | null;
+  llm_score: number | null;
+  llm_feedback: string | null;
+  teacher_score: number | null;
+  teacher_comment: string | null;
+}
+
+export interface ResultReviewItemOut {
+  question: QuestionOut;
+  answer: TeacherAnswerOut | null;
+}
+
+export interface ResultReviewOut extends TeacherResultOut {
+  items: ResultReviewItemOut[];
+}
+
+export interface AnswerGradeRequest {
+  teacher_score: number;
+  teacher_comment?: string | null;
+}
+
+export interface HealthOut {
+  status: string;
+}

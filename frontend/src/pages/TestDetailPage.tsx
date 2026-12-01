@@ -238,6 +238,12 @@ export function TestDetailPage() {
           >
             Назначения
           </Link>
+          <Link
+            to={`/grading?test_id=${test.id}`}
+            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+          >
+            Проверить работы
+          </Link>
           <Button variant="danger" onClick={() => setDeleteOpen(true)}>
             Удалить
           </Button>

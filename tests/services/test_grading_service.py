@@ -2,7 +2,7 @@
 
 import pytest
 
-from testlab.errors import AnswerValidationError, ConflictError, NotFoundError
+from testlab.errors import AnswerValidationError, ConflictError, LLMError, NotFoundError
 from testlab.models.assignment import Assignment
 from testlab.models.enums import QuestionType, ResultStatus, TestStatus, UserRole
 from testlab.models.material import Material
@@ -19,6 +19,7 @@ from testlab.services.grading import (
     SCORE_RANGE_MESSAGE,
     GradingService,
 )
+from tests.helpers import FakeChecker
 
 
 def closed_question(order: int, points: float) -> Question:
@@ -47,6 +48,7 @@ def open_question(order: int, points: float) -> Question:
 async def seed(
     session,
     questions: list[Question] | None = None,
+    checker: FakeChecker | None = None,
 ) -> tuple[UnitOfWork, GradingService, User, User, User, Result, OrmTest]:
     uow = UnitOfWork(session)
     teacher = await uow.users.create(User(username="alice", password_hash="x", full_name="Алиса"))
@@ -71,7 +73,7 @@ async def seed(
     assignment = (await uow.assignments.create_batch([Assignment(test_id=test.id, student_id=student.id)]))[0]
     result = await uow.results.create(Result(assignment_id=assignment.id))
     await uow.commit()
-    return uow, GradingService(uow), teacher, other_teacher, student, result, test
+    return uow, GradingService(uow, checker or FakeChecker()), teacher, other_teacher, student, result, test
 
 
 async def submit_attempt(
@@ -277,3 +279,88 @@ async def test_grade_foreign_attempt_is_not_found(session):
 
     with pytest.raises(NotFoundError, match="Попытка не найдена"):
         await service.grade(other_teacher.id, result.id)
+
+
+async def test_recheck_saves_model_verdict(session):
+    checker = FakeChecker(verdict=False, feedback="Ответ пустой, перечень проектов отсутствует")
+    uow, service, teacher, _, _, result, test = await seed(session, checker=checker)
+    await submit_attempt(uow, result, test)
+    opened = test.questions[1]
+    answer = await uow.results.get_answer(result.id, opened.id)
+    assert answer.llm_score is None
+
+    rechecked = await service.recheck_answer(teacher.id, answer.id)
+
+    assert rechecked.llm_score == 0.0
+    assert rechecked.llm_feedback == "Ответ пустой, перечень проектов отсутствует"
+    assert checker.review_calls == [(opened.text, opened.reference_answer, "Развёрнутый ответ")]
+
+
+async def test_recheck_scores_correct_answer_with_points(session):
+    checker = FakeChecker(verdict=True, feedback="Ответ верный")
+    uow, service, teacher, _, _, result, test = await seed(session, checker=checker)
+    await submit_attempt(uow, result, test)
+    opened = test.questions[1]
+    answer = await uow.results.get_answer(result.id, opened.id)
+
+    rechecked = await service.recheck_answer(teacher.id, answer.id)
+
+    assert rechecked.llm_score == opened.points
+    assert rechecked.llm_feedback == "Ответ верный"
+
+
+async def test_recheck_rejects_closed_answer(session):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+    answer = await uow.results.get_answer(result.id, test.questions[0].id)
+
+    with pytest.raises(AnswerValidationError, match=CLOSED_ANSWER_MESSAGE):
+        await service.recheck_answer(teacher.id, answer.id)
+
+
+async def test_recheck_rejects_not_submitted_attempt(session):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await uow.results.create_answer(
+        Answer(result_id=result.id, question_id=test.questions[1].id, answer_text="Ответ")
+    )
+    await uow.commit()
+    answer = await uow.results.get_answer(result.id, test.questions[1].id)
+
+    with pytest.raises(ConflictError, match=NOT_SUBMITTED_MESSAGE):
+        await service.recheck_answer(teacher.id, answer.id)
+
+
+async def test_recheck_rejects_graded_attempt(session):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+    result.status = ResultStatus.graded
+    await uow.commit()
+    answer = await uow.results.get_answer(result.id, test.questions[1].id)
+
+    with pytest.raises(ConflictError, match=GRADED_ATTEMPT_MESSAGE):
+        await service.recheck_answer(teacher.id, answer.id)
+
+
+async def test_recheck_foreign_answer_is_not_found(session):
+    uow, service, _, other_teacher, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+    answer = await uow.results.get_answer(result.id, test.questions[1].id)
+
+    with pytest.raises(NotFoundError, match="Ответ не найден"):
+        await service.recheck_answer(other_teacher.id, answer.id)
+
+
+async def test_recheck_keeps_verdict_when_model_fails(session):
+    checker = FakeChecker(error=LLMError("нет модели"))
+    uow, service, teacher, _, _, result, test = await seed(session, checker=checker)
+    await submit_attempt(uow, result, test)
+    answer = await uow.results.get_answer(result.id, test.questions[1].id)
+    answer.llm_score = 1.0
+    answer.llm_feedback = "Прежний вердикт"
+    await uow.commit()
+
+    with pytest.raises(LLMError):
+        await service.recheck_answer(teacher.id, answer.id)
+
+    assert answer.llm_score == 1.0
+    assert answer.llm_feedback == "Прежний вердикт"

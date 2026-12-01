@@ -200,24 +200,6 @@ export function AttemptPage() {
         </div>
       </div>
 
-      {!editable && (
-        <>
-          <Alert variant="success" title="Тест завершён">
-            {detail.status === "graded"
-              ? "Проверка завершена. Баллы выставлены преподавателем."
-              : "Ответы сохранены. Баллы будут выставлены после проверки преподавателем."}
-          </Alert>
-          <div>
-            <Link
-              to="/assignments"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-            >
-              Вернуться к списку тестов
-            </Link>
-          </div>
-        </>
-      )}
-
       <ol className="space-y-3">
         {detail.questions.map((question, index) => (
           <li key={question.id}>
@@ -281,6 +263,24 @@ export function AttemptPage() {
           </li>
         ))}
       </ol>
+
+      {!editable && (
+        <>
+          <Alert variant="success" title="Тест завершён">
+            {detail.status === "graded"
+              ? "Проверка завершена. Баллы выставлены преподавателем."
+              : "Ответы сохранены. Баллы будут выставлены после проверки преподавателем."}
+          </Alert>
+          <div>
+            <Link
+              to="/assignments"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+            >
+              Вернуться к списку тестов
+            </Link>
+          </div>
+        </>
+      )}
 
       {submitMutation.isError && (
         <Alert title={submitError.title}>{submitError.message}</Alert>

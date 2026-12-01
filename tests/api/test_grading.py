@@ -2,6 +2,7 @@
 
 import pytest
 
+from testlab.errors import LLMError
 from tests.helpers import build_assigned_test, register
 
 RESULT_ID = "2b6e2c1e-0000-4000-8000-000000000000"
@@ -52,6 +53,7 @@ async def review(client, teacher, result_id: str) -> dict:
         ("get", "/results", None),
         ("get", f"/results/{RESULT_ID}/answers", None),
         ("patch", f"/answers/{ANSWER_ID}", {"teacher_score": 1.0}),
+        ("post", f"/answers/{ANSWER_ID}/llm-check", None),
         ("post", f"/results/{RESULT_ID}/grade", None),
     ],
 )
@@ -68,6 +70,7 @@ async def test_requires_token(client, method, path, payload):
         ("get", "/results", None),
         ("get", f"/results/{RESULT_ID}/answers", None),
         ("patch", f"/answers/{ANSWER_ID}", {"teacher_score": 1.0}),
+        ("post", f"/answers/{ANSWER_ID}/llm-check", None),
         ("post", f"/results/{RESULT_ID}/grade", None),
     ],
 )
@@ -317,6 +320,72 @@ async def test_patch_answer_in_progress_conflicts(client, teacher, student):
     response = await client.patch(
         f"/answers/{answer_id}", json={"teacher_score": 0.5}, headers=teacher["headers"]
     )
+
+    assert response.status_code == 409
+
+
+async def test_llm_check_overwrites_verdict(client, teacher, student, fake_checker):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
+    fake_checker.verdict = False
+    fake_checker.feedback = "Ответ пустой, перечень проектов отсутствует"
+
+    response = await client.post(f"/answers/{answer_id}/llm-check", headers=teacher["headers"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["llm_score"] == 0.0
+    assert body["llm_feedback"] == "Ответ пустой, перечень проектов отсутствует"
+    saved = (await review(client, teacher, result_id))["items"][1]["answer"]
+    assert saved["llm_score"] == 0.0
+    assert saved["llm_feedback"] == "Ответ пустой, перечень проектов отсутствует"
+
+
+async def test_llm_check_keeps_verdict_when_model_is_down(client, teacher, student, fake_checker):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    before = (await review(client, teacher, result_id))["items"][1]["answer"]
+    fake_checker.error = LLMError("нет модели")
+
+    response = await client.post(
+        f"/answers/{before['id']}/llm-check", headers=teacher["headers"]
+    )
+
+    assert response.status_code == 502
+    after = (await review(client, teacher, result_id))["items"][1]["answer"]
+    assert after["llm_score"] == before["llm_score"]
+    assert after["llm_feedback"] == before["llm_feedback"]
+
+
+async def test_llm_check_closed_answer_is_rejected(client, teacher, student):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][0]["answer"]["id"]
+
+    response = await client.post(f"/answers/{answer_id}/llm-check", headers=teacher["headers"])
+
+    assert response.status_code == 400
+
+
+async def test_llm_check_foreign_answer_is_not_found(client, teacher, other_teacher, student):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
+
+    response = await client.post(f"/answers/{answer_id}/llm-check", headers=other_teacher["headers"])
+
+    assert response.status_code == 404
+
+
+async def test_llm_check_in_progress_conflicts(client, teacher, student):
+    test = await build_assigned_test(client, teacher, student)
+    attempt = (await client.post(f"/assignments/{test['assignment_id']}/start", headers=student["headers"])).json()
+    opened = next(item for item in test["questions"] if item["type"] == "open")
+    await client.put(
+        f"/results/{attempt['id']}/answers/{opened['id']}",
+        json={"answer_text": "Развёрнутый ответ"},
+        headers=student["headers"],
+    )
+    answer_id = (await review(client, teacher, attempt["id"]))["items"][1]["answer"]["id"]
+
+    response = await client.post(f"/answers/{answer_id}/llm-check", headers=teacher["headers"])
 
     assert response.status_code == 409
 

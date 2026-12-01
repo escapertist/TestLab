@@ -1,14 +1,30 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useNavigate } from "react-router";
 
+import { getHealth } from "../api/service";
 import { useAuth } from "../auth/AuthProvider";
+import { useApiError } from "../hooks/useApiError";
 import { Button } from "./ui";
 
 const linkClass = ({ isActive }: { isActive: boolean }) =>
   isActive ? "font-semibold text-slate-900" : "text-slate-500 hover:text-slate-900";
 
+const HEALTH_INTERVAL_MS = 60_000;
+
 export function Layout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+
+  // Индикатора в норме нет, поэтому статус проверяется периодически: иначе сбой был бы виден
+  // только тому, кто открыл страницу прямо в момент падения.
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: getHealth,
+    refetchInterval: HEALTH_INTERVAL_MS,
+    staleTime: HEALTH_INTERVAL_MS - 5_000,
+    retry: false,
+  });
+  const healthError = useApiError(healthQuery.error);
 
   const handleLogout = () => {
     logout();
@@ -36,6 +52,9 @@ export function Layout() {
                   <NavLink to="/tests" className={linkClass}>
                     Тесты
                   </NavLink>
+                  <NavLink to="/grading" className={linkClass}>
+                    Проверка работ
+                  </NavLink>
                   <NavLink to="/answers/check" className={linkClass}>
                     Проверка ответов
                   </NavLink>
@@ -55,6 +74,14 @@ export function Layout() {
           )}
         </div>
       </header>
+      {healthQuery.isError && (
+        <div className="border-b border-red-200 bg-red-50">
+          <p className="mx-auto max-w-5xl px-4 py-2 text-sm text-red-800">
+            <span className="font-semibold">{healthError.title}. </span>
+            {healthError.message}
+          </p>
+        </div>
+      )}
       <main className="mx-auto max-w-5xl px-4 py-6">
         <Outlet />
       </main>
