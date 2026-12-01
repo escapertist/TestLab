@@ -3,6 +3,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from testlab.repositories.assignment import AssignmentRepository
+from testlab.repositories.health import HealthRepository
 from testlab.repositories.material import MaterialRepository
 from testlab.repositories.result import ResultRepository
 from testlab.repositories.test import QuestionRepository, TestRepository
@@ -18,6 +19,7 @@ class UnitOfWork:
         self.tests = TestRepository(session)
         self.questions = QuestionRepository(session)
         self.results = ResultRepository(session)
+        self.health = HealthRepository(session)
 
     async def commit(self) -> None:
         await self.session.commit()

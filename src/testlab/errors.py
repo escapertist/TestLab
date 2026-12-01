@@ -57,6 +57,10 @@ class PersistenceError(DomainError):
     pass
 
 
+class ServiceUnavailableError(DomainError):
+    """Сервис не может ответить: недоступна внешняя зависимость, например БД."""
+
+
 class LLMError(DomainError):
     pass
 
@@ -77,6 +81,7 @@ _STATUS_BY_ERROR: dict[type[Exception], int] = {
     AssignmentValidationError: 400,
     AnswerValidationError: 400,
     UploadTooLargeError: 413,
+    ServiceUnavailableError: 503,
     LLMError: 502,
     PersistenceError: 500,
 }
