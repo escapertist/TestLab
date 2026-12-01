@@ -18,6 +18,11 @@ const MESSAGES: Record<number, { title: string; message: string; canRetry: boole
   422: { title: "Проверьте поля", message: "Некоторые поля заполнены некорректно.", canRetry: false },
   500: { title: "Ошибка сервера", message: "Сервер не смог выполнить запрос. Попробуйте позже.", canRetry: true },
   502: { title: "Модель недоступна", message: "GigaChat не ответил. Попробуйте позже.", canRetry: true },
+  503: {
+    title: "Сервис недоступен",
+    message: "Сервис временно недоступен. Попробуйте позже.",
+    canRetry: true,
+  },
 };
 
 const FALLBACK = { title: "Ошибка", message: "Не удалось выполнить запрос.", canRetry: true };

@@ -75,6 +75,15 @@ async def grade_attempt(
     return _teacher_result_out(await service.grade(user.id, str(result_id)))
 
 
+@answers_review_router.post("/{answer_id}/llm-check", response_model=TeacherAnswerOut)
+async def recheck_answer(
+    answer_id: UUID,
+    service: Annotated[GradingService, Depends(get_grading_service)],
+    user: CurrentTeacher,
+) -> TeacherAnswerOut:
+    return _answer_out(await service.recheck_answer(user.id, str(answer_id)))
+
+
 def _teacher_result_out(result) -> TeacherResultOut:
     return TeacherResultOut(
         id=result.id,

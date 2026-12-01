@@ -14,6 +14,8 @@ export interface MockOptions {
   routes: MockRoutes;
 }
 
+const HEALTH_ROUTE = "GET /api/health";
+
 export function jsonBody<T>(call: MockCall): T {
   return JSON.parse(String(call.init.body)) as T;
 }
@@ -28,7 +30,10 @@ export function mockApi({ routes }: MockOptions): MockCall[] {
       const path = new URL(url, "http://localhost").pathname;
       const call: MockCall = { url, method, init };
       calls.push(call);
-      const route = routes[`${method} ${path}`];
+      // Layout опрашивает /health на каждой странице: по умолчанию считаем сервис живым,
+      // явный маршрут в тесте перекрывает это значение.
+      const route =
+        routes[`${method} ${path}`] ?? (HEALTH_ROUTE === `${method} ${path}` ? { body: { status: "ok" } } : undefined);
       if (!route) {
         throw new Error(`Нет мока для ${method} ${path}`);
       }

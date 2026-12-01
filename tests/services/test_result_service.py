@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import func, select
 
 from testlab.errors import AnswerValidationError, ConflictError, LLMError, NotFoundError
+from testlab.llm.output import Verdict
 from testlab.models.assignment import Assignment
 from testlab.models.enums import QuestionType, ResultStatus, TestStatus, UserRole
 from testlab.models.material import Material
@@ -45,10 +46,24 @@ def open_question(order: int, points: float) -> Question:
     )
 
 
+class PartialChecker:
+    """Модель проверяет только часть ответов: остальные падают с `429`."""
+
+    def __init__(self, failing_question: str) -> None:
+        self.failing_question = failing_question
+        self.calls: list[str] = []
+
+    async def review_answer(self, question: str, correct_answer: str, user_answer: str) -> Verdict:
+        self.calls.append(question)
+        if question == self.failing_question:
+            raise LLMError("GigaChat не ответил: 429 Too Many Requests")
+        return Verdict(is_correct=True, feedback="Проверено")
+
+
 async def seed(
     session,
     questions: list[Question] | None = None,
-    checker: FakeChecker | None = None,
+    checker: FakeChecker | PartialChecker | None = None,
 ) -> tuple[UnitOfWork, ResultService, User, User, str, OrmTest]:
     uow = UnitOfWork(session)
     teacher = await uow.users.create(User(username="alice", password_hash="x", full_name="Алиса"))
@@ -362,3 +377,27 @@ async def test_submit_skips_model_for_closed_questions(session):
     await service.submit(student.id, result.id)
 
     assert checker.review_calls == []
+
+
+async def test_submit_keeps_verdicts_of_other_open_answers(session):
+    checker = PartialChecker(failing_question="Открытый 1")
+    _, service, student, _, assignment_id, test = await seed(
+        session, [open_question(1, 1), open_question(2, 2)], checker=checker
+    )
+    result = (await service.start(student.id, assignment_id)).result
+    first, second = test.questions
+    await service.save_answer(
+        student.id, result.id, first.id, selected_option_id=None, answer_text="-"
+    )
+    await service.save_answer(
+        student.id, result.id, second.id, selected_option_id=None, answer_text="Развёрнутый ответ"
+    )
+
+    submitted = await service.submit(student.id, result.id)
+
+    answers = {answer.question_id: answer for answer in submitted.answers}
+    assert answers[first.id].llm_score is None
+    assert answers[first.id].llm_feedback is None
+    assert answers[second.id].llm_score == second.points
+    assert answers[second.id].llm_feedback == "Проверено"
+    assert checker.calls == [first.text, second.text]

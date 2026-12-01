@@ -10,7 +10,11 @@ import type {
   QuestionDeletedOut,
   QuestionOut,
   ResultDetailOut,
+  ResultListOut,
   ResultOut,
+  ResultReviewOut,
+  TeacherAnswerOut,
+  TeacherResultOut,
   TestListOut,
   TestOut,
   TestSummaryOut,
@@ -260,4 +264,77 @@ export const submittedAssignment: MyAssignmentOut = {
 export const myAssignmentsInThreeStates: MyAssignmentListOut = {
   items: [myAssignment, continuedAssignment, submittedAssignment],
   total: 3,
+};
+
+export const closedTeacherAnswer: TeacherAnswerOut = {
+  id: "16161616-1616-1616-1616-161616161616",
+  question_id: closedQuestion.id,
+  selected_option_id: closedQuestion.options[0].id,
+  answer_text: null,
+  is_correct_auto: true,
+  llm_score: null,
+  llm_feedback: null,
+  teacher_score: null,
+  teacher_comment: null,
+};
+
+export const openTeacherAnswer: TeacherAnswerOut = {
+  id: "17171717-1717-1717-1717-171717171717",
+  question_id: openQuestion.id,
+  selected_option_id: null,
+  answer_text: "INNER отдаёт только совпадения",
+  is_correct_auto: null,
+  llm_score: 1,
+  llm_feedback: "Ответ верный, но без примера",
+  teacher_score: null,
+  teacher_comment: null,
+};
+
+export const teacherResult: TeacherResultOut = {
+  id: attemptId,
+  assignment_id: myAssignment.id,
+  test_id: testExample.id,
+  status: "auto_checked",
+  auto_score: 1,
+  final_score: null,
+  test_title: testExample.title,
+  student: studentSummary,
+  graded_at: null,
+  created_at: "2026-11-24T11:00:00Z",
+};
+
+export const gradedTeacherResult: TeacherResultOut = {
+  ...teacherResult,
+  status: "graded",
+  final_score: 2,
+  graded_at: "2026-11-25T09:15:00Z",
+};
+
+export const teacherResultList: ResultListOut = { items: [teacherResult], total: 1 };
+
+export const reviewDetail: ResultReviewOut = {
+  ...teacherResult,
+  items: [
+    { question: closedQuestion, answer: closedTeacherAnswer },
+    { question: openQuestion, answer: openTeacherAnswer },
+  ],
+};
+
+export const gradedReviewDetail: ResultReviewOut = {
+  ...gradedTeacherResult,
+  items: [
+    { question: closedQuestion, answer: closedTeacherAnswer },
+    {
+      question: openQuestion,
+      answer: { ...openTeacherAnswer, teacher_score: 1, teacher_comment: "Засчитано" },
+    },
+  ],
+};
+
+export const reviewWithSkippedOpenAnswer: ResultReviewOut = {
+  ...teacherResult,
+  items: [
+    { question: closedQuestion, answer: closedTeacherAnswer },
+    { question: openQuestion, answer: null },
+  ],
 };

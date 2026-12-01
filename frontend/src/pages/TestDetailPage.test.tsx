@@ -437,4 +437,19 @@ describe("вопросы черновика", () => {
 
     expect(await screen.findByRole("link", { name: "Назначения" })).toBeInTheDocument();
   });
+
+  it("ведёт в проверку работ этого теста", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: publishedTest },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+
+    const link = await screen.findByRole("link", { name: "Проверить работы" });
+    expect(link).toHaveAttribute("href", `/grading?test_id=${testExample.id}`);
+  });
 });

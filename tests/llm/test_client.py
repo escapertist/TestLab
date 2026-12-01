@@ -1,7 +1,8 @@
 """Адаптеры GigaChat: структурированный вызов, проверка состава и ошибки."""
 
+import httpx
 import pytest
-from gigachat.exceptions import GigaChatException
+from gigachat.exceptions import GigaChatException, RateLimitError
 from langchain_core.exceptions import OutputParserException
 from pydantic import ValidationError
 
@@ -33,6 +34,33 @@ class FakeChain:
         if self._error is not None:
             raise self._error
         return self._result
+
+
+class SequenceChain:
+    """Цепочка с заранее заданными исходами: ошибка или результат по очереди."""
+
+    def __init__(self, *outcomes) -> None:
+        self._outcomes = list(outcomes)
+        self.messages = None
+        self.calls = 0
+
+    async def ainvoke(self, messages, config=None, **kwargs):
+        self.calls += 1
+        self.messages = messages
+        outcome = self._outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+def make_rate_limit_error(retry_after: str | None = None) -> RateLimitError:
+    headers = httpx.Headers({"retry-after": retry_after} if retry_after else {})
+    return RateLimitError(
+        url="https://api.giga.chat/v1/chat/completions",
+        status_code=429,
+        content=b'{"status":429,"message":"Too Many Requests"}',
+        headers=headers,
+    )
 
 
 def make_validation_error() -> ValidationError:
@@ -108,6 +136,67 @@ async def test_model_error_is_mapped():
         await generator.generate_test("текст", closed_count=5, open_count=2, options_count=4)
 
 
+async def test_model_error_is_not_retried():
+    chain = SequenceChain(GigaChatException("boom"), Verdict(is_correct=True))
+    checker = AnswerChecker(chain, make_config())
+
+    with pytest.raises(LLMError, match="GigaChat не ответил"):
+        await checker.review_answer("вопрос", "эталон", "ответ")
+
+    assert chain.calls == 1
+
+
+async def test_rate_limit_is_retried(monkeypatch):
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("testlab.llm.client.asyncio.sleep", fake_sleep)
+    chain = SequenceChain(
+        make_rate_limit_error(), Verdict(is_correct=True, feedback="Верно")
+    )
+    checker = AnswerChecker(chain, make_config())
+
+    verdict = await checker.review_answer("вопрос", "эталон", "ответ")
+
+    assert verdict.is_correct is True
+    assert chain.calls == 2
+    assert sleeps == [2.0]
+
+
+async def test_rate_limit_respects_retry_after(monkeypatch):
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("testlab.llm.client.asyncio.sleep", fake_sleep)
+    chain = SequenceChain(make_rate_limit_error("7"), Verdict(is_correct=False))
+    checker = AnswerChecker(chain, make_config())
+
+    await checker.check_answer("вопрос", "эталон", "ответ")
+
+    assert sleeps == [7.0]
+
+
+async def test_rate_limit_gives_up_after_retries(monkeypatch):
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr("testlab.llm.client.asyncio.sleep", fake_sleep)
+    chain = SequenceChain(make_rate_limit_error(), make_rate_limit_error(), make_rate_limit_error())
+    checker = AnswerChecker(chain, make_config())
+
+    with pytest.raises(LLMError, match="GigaChat не ответил"):
+        await checker.review_answer("вопрос", "эталон", "ответ")
+
+    assert chain.calls == 3
+    assert sleeps == [2.0, 4.0]
+
+
 async def test_missing_credentials():
     generator = TestGenerator(FakeChain(build_generated_test()), make_config(credentials=""))
     with pytest.raises(LLMError, match="GIGACHAT_CREDENTIALS"):
@@ -159,3 +248,4 @@ async def test_check_prompt_contains_answers():
     assert "Что такое X?" in prompt
     assert "X — это Y" in prompt
     assert "X — это Z" in prompt
+    assert "расходится с эталоном" in prompt

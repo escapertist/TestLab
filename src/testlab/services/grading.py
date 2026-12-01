@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from testlab.errors import AnswerValidationError, ConflictError, NotFoundError, PersistenceError
+from testlab.llm.client import AnswerChecker
 from testlab.models.enums import QuestionType, ResultStatus
 from testlab.models.result import Answer, Result
 from testlab.models.test import Question, Test
@@ -30,8 +31,9 @@ class AttemptReview:
 class GradingService:
     """Преподаватель оценивает открытые ответы своих тестов и фиксирует итог."""
 
-    def __init__(self, uow: UnitOfWork) -> None:
+    def __init__(self, uow: UnitOfWork, checker: AnswerChecker) -> None:
         self.uow = uow
+        self.checker = checker
 
     async def list_for_teacher(
         self,
@@ -77,6 +79,28 @@ class GradingService:
         answer.teacher_score = teacher_score
         answer.teacher_comment = teacher_comment
         await self._commit("Не удалось сохранить оценку")
+        return answer
+
+    async def recheck_answer(self, teacher_id: str, answer_id: str) -> Answer:
+        """Перепроверка ответа моделью: нужна, когда при сдаче вердикт не сохранился."""
+        answer = await self.uow.results.get_answer_for_teacher(answer_id, teacher_id)
+        if answer is None:
+            raise NotFoundError("Ответ не найден")
+        self._require_auto_checked(answer.result)
+
+        question = await self.uow.questions.get_with_owner(answer.question_id, teacher_id)
+        if question is None:
+            raise NotFoundError("Вопрос не найден")
+        self._require_open(question)
+
+        verdict = await self.checker.review_answer(
+            question.text,
+            question.reference_answer or "",
+            answer.answer_text or "",
+        )
+        answer.llm_score = question.points if verdict.is_correct else 0.0
+        answer.llm_feedback = verdict.feedback
+        await self._commit("Не удалось сохранить вердикт модели")
         return answer
 
     async def grade(self, teacher_id: str, result_id: str) -> Result:

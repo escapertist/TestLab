@@ -264,5 +264,9 @@ describe("экран попытки", () => {
       "href",
       "/assignments",
     );
+
+    const questions = screen.getByRole("list");
+    const finished = screen.getByText("Тест завершён");
+    expect(questions.compareDocumentPosition(finished) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

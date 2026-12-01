@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from dataclasses import dataclass
 
@@ -152,29 +151,21 @@ class ResultService:
         return detail
 
     async def _precheck_open_answers(self, test: Test, answers: dict[str, Answer]) -> None:
-        """Подсказка модели преподавателю: сбой проверки не мешает сдаче."""
-        targets = [
-            (question, answers[question.id])
-            for question in test.questions
-            if question.type is QuestionType.open and question.id in answers
-        ]
-        if not targets:
-            return
-
-        verdicts = await asyncio.gather(
-            *(
-                self.checker.review_answer(
+        """Подсказка модели преподавателю: сбой проверки не мешает ни сдаче, ни другим ответам."""
+        for question in test.questions:
+            if question.type is not QuestionType.open:
+                continue
+            answer = answers.get(question.id)
+            if answer is None:
+                continue
+            try:
+                verdict = await self.checker.review_answer(
                     question.text,
                     question.reference_answer or "",
                     answer.answer_text or "",
                 )
-                for question, answer in targets
-            ),
-            return_exceptions=True,
-        )
-        for (question, answer), verdict in zip(targets, verdicts, strict=True):
-            if isinstance(verdict, Exception):
-                logger.warning("Модель не проверила ответ %s: %s", answer.id, verdict)
+            except Exception as error:  # noqa: BLE001 — недоступность модели не отменяет сдачу
+                logger.warning("Модель не проверила ответ %s: %s", answer.id, error)
                 continue
             answer.llm_score = question.points if verdict.is_correct else 0.0
             answer.llm_feedback = verdict.feedback
