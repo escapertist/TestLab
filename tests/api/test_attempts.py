@@ -2,6 +2,7 @@
 
 import pytest
 
+from testlab.errors import LLMError
 from tests.helpers import build_assigned_test, register
 
 
@@ -163,6 +164,20 @@ async def test_answer_type_must_match_question(client, teacher, student):
 
     detail = (await get_result(client, student, result["id"])).json()
     assert detail["answers"] == []
+
+
+async def test_submit_survives_model_error(client, teacher, student, fake_checker):
+    fake_checker.error = LLMError("нет модели")
+    test = await build_assigned_test(client, teacher, student)
+    opened = test["questions"][1]
+    result = await started_attempt(client, student, test["assignment_id"])
+    await save_answer(client, student, result["id"], opened["id"], {"answer_text": "Развёрнутый ответ"})
+
+    submitted = await submit(client, student, result["id"])
+
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["status"] == "auto_checked"
+    assert submitted.json()["auto_score"] == 0.0
 
 
 async def test_attempt_is_frozen_after_submit(client, teacher, student):

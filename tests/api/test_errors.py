@@ -12,6 +12,7 @@ from testlab.errors import (
     LLMError,
     PersistenceError,
     QuestionValidationError,
+    ServiceUnavailableError,
     register_exception_handlers,
 )
 from tests.helpers import create_test, register, upload_material
@@ -107,6 +108,21 @@ async def test_persistence_error_maps_to_500(app, client, teacher):
 
     assert response.status_code == 500
     assert response.json()["detail"] == "диск недоступен"
+
+
+def test_service_unavailable_maps_to_503():
+    app = FastAPI()
+    register_exception_handlers(app)
+
+    @app.get("/unavailable")
+    async def unavailable() -> None:
+        raise ServiceUnavailableError("База данных недоступна")
+
+    with TestClient(app) as client:
+        response = client.get("/unavailable")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "База данных недоступна"
 
 
 async def test_duplicate_registration_maps_to_400(client, teacher):

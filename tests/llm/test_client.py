@@ -137,6 +137,18 @@ async def test_check_answer_returns_false():
     assert await checker.check_answer("вопрос", "эталон", "ответ") is False
 
 
+async def test_review_answer_returns_verdict_with_feedback():
+    checker = AnswerChecker(
+        FakeChain(Verdict(is_correct=False, feedback="Не раскрыт JOIN")),
+        make_config(),
+    )
+
+    verdict = await checker.review_answer("вопрос", "эталон", "ответ")
+
+    assert verdict.is_correct is False
+    assert verdict.feedback == "Не раскрыт JOIN"
+
+
 async def test_check_prompt_contains_answers():
     chain = FakeChain(Verdict(is_correct=True))
     checker = AnswerChecker(chain, make_config())

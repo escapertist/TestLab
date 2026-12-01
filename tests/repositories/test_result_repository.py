@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from testlab.models.assignment import Assignment
-from testlab.models.enums import QuestionType, TestStatus, UserRole
+from testlab.models.enums import QuestionType, ResultStatus, TestStatus, UserRole
 from testlab.models.material import Material
 from testlab.models.result import Answer, Result
 from testlab.models.test import ClosedQuestionOption, Question
@@ -54,6 +54,36 @@ async def make_attempt(uow: UnitOfWork, test: OrmTest, student: User) -> tuple[A
     result = await uow.results.create(Result(assignment_id=assignment.id))
     await uow.commit()
     return assignment, result
+
+
+async def make_foreign_attempt(uow: UnitOfWork, student: User) -> Result:
+    """Попытка по тесту другого преподавателя: владелец проверяется через тест."""
+    teacher = await uow.users.create(User(username="dave", password_hash="x", full_name="Дейв"))
+    material = await uow.materials.create(
+        Material(teacher_id=teacher.id, title="Чужая лекция", file_path="/tmp/2.pdf", filename="2.pdf")
+    )
+    test = await uow.tests.create_with_questions(
+        OrmTest(
+            teacher_id=teacher.id,
+            material_id=material.id,
+            title="Чужой тест",
+            status=TestStatus.published,
+        ),
+        [
+            Question(
+                type=QuestionType.closed,
+                order_index=1,
+                text="Закрытый",
+                points=1,
+                options=[ClosedQuestionOption(text="Верный", is_correct=True, order_index=1)],
+            )
+        ],
+    )
+    await uow.commit()
+    assignment = (await uow.assignments.create_batch([Assignment(test_id=test.id, student_id=student.id)]))[0]
+    result = await uow.results.create(Result(assignment_id=assignment.id))
+    await uow.commit()
+    return result
 
 
 async def test_create_and_get_by_assignment(session):
@@ -128,3 +158,76 @@ async def test_list_by_assignment_ids_returns_attempts_of_passed_assignments(ses
     assert found[first.id].id == first_result.id
     assert found[second.id].id == second_result.id
     assert await uow.results.list_by_assignment_ids([]) == {}
+
+
+async def test_list_by_teacher_returns_only_own_attempts(session):
+    uow, test, student, other = await seed(session)
+    _, own = await make_attempt(uow, test, student)
+    await make_foreign_attempt(uow, other)
+
+    items, total = await uow.results.list_by_teacher(test.teacher_id, None, None, None, 20, 0)
+
+    assert [item.id for item in items] == [own.id]
+    assert total == 1
+    assert items[0].assignment.student.id == student.id
+    assert items[0].assignment.test.title == test.title
+
+
+async def test_list_by_teacher_filters_and_paginates(session):
+    uow, test, student, other = await seed(session)
+    _, first = await make_attempt(uow, test, student)
+    second_assignment, second = await make_attempt(uow, test, other)
+    first.status = ResultStatus.auto_checked
+    await uow.commit()
+
+    by_status, status_total = await uow.results.list_by_teacher(
+        test.teacher_id, test.id, None, ResultStatus.auto_checked, 20, 0
+    )
+    by_assignment, assignment_total = await uow.results.list_by_teacher(
+        test.teacher_id, None, second_assignment.id, None, 20, 0
+    )
+    page, page_total = await uow.results.list_by_teacher(test.teacher_id, None, None, None, 1, 1)
+
+    assert [item.id for item in by_status] == [first.id]
+    assert status_total == 1
+    assert [item.id for item in by_assignment] == [second.id]
+    assert assignment_total == 1
+    assert len(page) == 1
+    assert page_total == 2
+
+
+async def test_get_for_teacher_checks_owner(session):
+    uow, test, student, other = await seed(session)
+    _, result = await make_attempt(uow, test, student)
+    foreign = await make_foreign_attempt(uow, other)
+
+    own = await uow.results.get_for_teacher(result.id, test.teacher_id)
+    foreign_found = await uow.results.get_for_teacher(foreign.id, test.teacher_id)
+    missing = await uow.results.get_for_teacher("2b6e2c1e-0000-4000-8000-000000000000", test.teacher_id)
+
+    assert own is not None
+    assert own.id == result.id
+    assert own.assignment.student.id == student.id
+    assert foreign_found is None
+    assert missing is None
+
+
+async def test_get_answer_for_teacher_checks_owner(session):
+    uow, test, student, _ = await seed(session)
+    _, result = await make_attempt(uow, test, student)
+    answer = await uow.results.create_answer(
+        Answer(result_id=result.id, question_id=test.questions[0].id, answer_text="ответ")
+    )
+    await uow.commit()
+
+    own = await uow.results.get_answer_for_teacher(answer.id, test.teacher_id)
+    foreign = await uow.results.get_answer_for_teacher(answer.id, "unknown-teacher")
+    missing = await uow.results.get_answer_for_teacher(
+        "2b6e2c1e-0000-4000-8000-000000000000", test.teacher_id
+    )
+
+    assert own is not None
+    assert own.id == answer.id
+    assert own.result.id == result.id
+    assert foreign is None
+    assert missing is None

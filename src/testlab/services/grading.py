@@ -1,0 +1,138 @@
+"""Бизнес-логика проверки попыток преподавателем: просмотр, оценка ответа и итог."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from testlab.errors import AnswerValidationError, ConflictError, NotFoundError, PersistenceError
+from testlab.models.enums import QuestionType, ResultStatus
+from testlab.models.result import Answer, Result
+from testlab.models.test import Question, Test
+from testlab.repositories.uow import UnitOfWork
+
+NOT_SUBMITTED_MESSAGE = "Попытка ещё не сдана"
+GRADED_ATTEMPT_MESSAGE = "Попытка уже оценена"
+CLOSED_ANSWER_MESSAGE = "Закрытые ответы оценивает автооценка"
+SCORE_RANGE_MESSAGE = "Оценка должна быть от 0 до баллов вопроса"
+NOT_ALL_SCORED_MESSAGE = "Не все открытые ответы оценены"
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptReview:
+    """Попытка вместе с вопросами и ответами: `answer` пуст, если студент не отвечал."""
+
+    result: Result
+    test: Test
+    items: tuple[tuple[Question, Answer | None], ...]
+
+
+class GradingService:
+    """Преподаватель оценивает открытые ответы своих тестов и фиксирует итог."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.uow = uow
+
+    async def list_for_teacher(
+        self,
+        teacher_id: str,
+        test_id: str | None,
+        assignment_id: str | None,
+        status: ResultStatus | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[Result], int]:
+        return await self.uow.results.list_by_teacher(
+            teacher_id, test_id, assignment_id, status, limit, offset
+        )
+
+    async def review(self, teacher_id: str, result_id: str) -> AttemptReview:
+        result = await self._require_result(teacher_id, result_id)
+        test = await self.uow.tests.get_with_questions(result.assignment.test_id)
+        if test is None:
+            # Тест удаляется каскадом вместе с попыткой; ветка страхует от рассинхрона.
+            raise NotFoundError("Попытка не найдена")
+        answers = {answer.question_id: answer for answer in await self.uow.results.list_answers(result.id)}
+        return AttemptReview(result, test, tuple((question, answers.get(question.id)) for question in test.questions))
+
+    async def grade_answer(
+        self,
+        teacher_id: str,
+        answer_id: str,
+        *,
+        teacher_score: float,
+        teacher_comment: str | None,
+    ) -> Answer:
+        answer = await self.uow.results.get_answer_for_teacher(answer_id, teacher_id)
+        if answer is None:
+            raise NotFoundError("Ответ не найден")
+        self._require_auto_checked(answer.result)
+
+        question = await self.uow.questions.get_with_owner(answer.question_id, teacher_id)
+        if question is None:
+            raise NotFoundError("Вопрос не найден")
+        self._require_open(question)
+        self._require_score(question, teacher_score)
+
+        answer.teacher_score = teacher_score
+        answer.teacher_comment = teacher_comment
+        await self._commit("Не удалось сохранить оценку")
+        return answer
+
+    async def grade(self, teacher_id: str, result_id: str) -> Result:
+        result = await self._require_result(teacher_id, result_id)
+        self._require_auto_checked(result)
+
+        test = await self.uow.tests.get_with_questions(result.assignment.test_id)
+        if test is None:
+            raise NotFoundError("Попытка не найдена")
+        answers = {answer.question_id: answer for answer in await self.uow.results.list_answers(result.id)}
+
+        final_score = result.auto_score or 0.0
+        for question in test.questions:
+            if question.type is not QuestionType.open:
+                continue
+            answer = answers.get(question.id)
+            if answer is None:
+                # Студент не отвечал: вопрос даёт 0 и не блокирует итог.
+                continue
+            if answer.teacher_score is None:
+                raise AnswerValidationError(NOT_ALL_SCORED_MESSAGE)
+            final_score += answer.teacher_score
+
+        result.final_score = final_score
+        result.status = ResultStatus.graded
+        result.graded_by = teacher_id
+        result.graded_at = datetime.now(UTC)
+        await self._commit("Не удалось выставить итог")
+        return result
+
+    async def _require_result(self, teacher_id: str, result_id: str) -> Result:
+        result = await self.uow.results.get_for_teacher(result_id, teacher_id)
+        if result is None:
+            raise NotFoundError("Попытка не найдена")
+        return result
+
+    @staticmethod
+    def _require_auto_checked(result: Result) -> None:
+        if result.status is ResultStatus.graded:
+            raise ConflictError(GRADED_ATTEMPT_MESSAGE)
+        if result.status is not ResultStatus.auto_checked:
+            raise ConflictError(NOT_SUBMITTED_MESSAGE)
+
+    @staticmethod
+    def _require_open(question: Question) -> None:
+        if question.type is not QuestionType.open:
+            raise AnswerValidationError(CLOSED_ANSWER_MESSAGE)
+
+    @staticmethod
+    def _require_score(question: Question, teacher_score: float) -> None:
+        if not 0 <= teacher_score <= question.points:
+            raise AnswerValidationError(SCORE_RANGE_MESSAGE)
+
+    async def _commit(self, message: str) -> None:
+        try:
+            await self.uow.commit()
+        except Exception as error:
+            await self.uow.rollback()
+            raise PersistenceError(message) from error

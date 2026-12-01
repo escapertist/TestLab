@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass
 
 from testlab.errors import (
@@ -10,10 +12,13 @@ from testlab.errors import (
     NotFoundError,
     PersistenceError,
 )
+from testlab.llm.client import AnswerChecker
 from testlab.models.enums import QuestionType, ResultStatus
 from testlab.models.result import Answer, Result
 from testlab.models.test import Question, Test
 from testlab.repositories.uow import UnitOfWork
+
+logger = logging.getLogger(__name__)
 
 SUBMITTED_ATTEMPT_MESSAGE = "Попытка уже сдана"
 CLOSED_ANSWER_MESSAGE = "Закрытый вопрос принимает только selected_option_id"
@@ -41,8 +46,9 @@ class AttemptDetail:
 class ResultService:
     """Попытка начинается один раз на назначение; ответы меняются до сдачи."""
 
-    def __init__(self, uow: UnitOfWork) -> None:
+    def __init__(self, uow: UnitOfWork, checker: AnswerChecker) -> None:
         self.uow = uow
+        self.checker = checker
 
     async def start(self, student_id: str, assignment_id: str) -> StartedAttempt:
         """Идемпотентно: начатая попытка возвращается, сданная — конфликт."""
@@ -133,6 +139,8 @@ class ResultService:
             if answer is not None:
                 answer.is_correct_auto = is_correct
 
+        await self._precheck_open_answers(detail.test, answers)
+
         detail.result.auto_score = auto_score
         detail.result.status = ResultStatus.auto_checked
 
@@ -142,6 +150,34 @@ class ResultService:
             await self.uow.rollback()
             raise PersistenceError("Не удалось сдать попытку") from error
         return detail
+
+    async def _precheck_open_answers(self, test: Test, answers: dict[str, Answer]) -> None:
+        """Подсказка модели преподавателю: сбой проверки не мешает сдаче."""
+        targets = [
+            (question, answers[question.id])
+            for question in test.questions
+            if question.type is QuestionType.open and question.id in answers
+        ]
+        if not targets:
+            return
+
+        verdicts = await asyncio.gather(
+            *(
+                self.checker.review_answer(
+                    question.text,
+                    question.reference_answer or "",
+                    answer.answer_text or "",
+                )
+                for question, answer in targets
+            ),
+            return_exceptions=True,
+        )
+        for (question, answer), verdict in zip(targets, verdicts, strict=True):
+            if isinstance(verdict, Exception):
+                logger.warning("Модель не проверила ответ %s: %s", answer.id, verdict)
+                continue
+            answer.llm_score = question.points if verdict.is_correct else 0.0
+            answer.llm_feedback = verdict.feedback
 
     @staticmethod
     def _is_correct(question: Question, answer: Answer) -> bool:

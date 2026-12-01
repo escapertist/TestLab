@@ -11,6 +11,8 @@ from testlab.database import async_engine, init_db
 from testlab.errors import register_exception_handlers
 from testlab.routers.answers import router as answers_router
 from testlab.routers.assignment import assignments_router, test_assignments_router
+from testlab.routers.grading import answers_review_router, results_review_router
+from testlab.routers.health import router as health_router
 from testlab.routers.material import router as material_router
 from testlab.routers.question import questions_router, test_questions_router
 from testlab.routers.result import assignment_attempt_router, results_router
@@ -42,6 +44,9 @@ def create_app() -> FastAPI:
     app.include_router(assignment_attempt_router)
     app.include_router(results_router)
     app.include_router(answers_router)
+    app.include_router(results_review_router)
+    app.include_router(answers_review_router)
+    app.include_router(health_router)
     return app
 
 

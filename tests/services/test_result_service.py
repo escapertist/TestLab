@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import func, select
 
-from testlab.errors import AnswerValidationError, ConflictError, NotFoundError
+from testlab.errors import AnswerValidationError, ConflictError, LLMError, NotFoundError
 from testlab.models.assignment import Assignment
 from testlab.models.enums import QuestionType, ResultStatus, TestStatus, UserRole
 from testlab.models.material import Material
@@ -19,6 +19,7 @@ from testlab.services.result import (
     SUBMITTED_ATTEMPT_MESSAGE,
     ResultService,
 )
+from tests.helpers import FakeChecker
 
 
 def closed_question(order: int, points: float) -> Question:
@@ -45,7 +46,9 @@ def open_question(order: int, points: float) -> Question:
 
 
 async def seed(
-    session, questions: list[Question] | None = None
+    session,
+    questions: list[Question] | None = None,
+    checker: FakeChecker | None = None,
 ) -> tuple[UnitOfWork, ResultService, User, User, str, OrmTest]:
     uow = UnitOfWork(session)
     teacher = await uow.users.create(User(username="alice", password_hash="x", full_name="Алиса"))
@@ -69,7 +72,7 @@ async def seed(
     )
     assignment = (await uow.assignments.create_batch([Assignment(test_id=test.id, student_id=student.id)]))[0]
     await uow.commit()
-    return uow, ResultService(uow), student, other, assignment.id, test
+    return uow, ResultService(uow, checker or FakeChecker()), student, other, assignment.id, test
 
 
 async def count(session, model) -> int:
@@ -289,3 +292,73 @@ async def test_foreign_submit_is_not_found(session):
 
     with pytest.raises(NotFoundError, match="Попытка не найдена"):
         await service.submit(other.id, result.id)
+
+
+async def test_submit_fills_llm_fields_for_open_answer(session):
+    checker = FakeChecker(verdict=True, feedback="Ответ верный")
+    _, service, student, _, assignment_id, test = await seed(session, checker=checker)
+    result = (await service.start(student.id, assignment_id)).result
+    opened = test.questions[2]
+    await service.save_answer(
+        student.id, result.id, opened.id, selected_option_id=None, answer_text="Развёрнутый ответ"
+    )
+
+    submitted = await service.submit(student.id, result.id)
+
+    answer = next(item for item in submitted.answers if item.question_id == opened.id)
+    assert answer.llm_score == opened.points
+    assert answer.llm_feedback == "Ответ верный"
+    assert checker.review_calls == [(opened.text, opened.reference_answer, "Развёрнутый ответ")]
+
+
+async def test_submit_scores_zero_for_incorrect_open_answer(session):
+    checker = FakeChecker(verdict=False, feedback="Не хватает примера")
+    _, service, student, _, assignment_id, test = await seed(session, checker=checker)
+    result = (await service.start(student.id, assignment_id)).result
+    opened = test.questions[2]
+    await service.save_answer(
+        student.id, result.id, opened.id, selected_option_id=None, answer_text="Короткий ответ"
+    )
+
+    submitted = await service.submit(student.id, result.id)
+
+    answer = next(item for item in submitted.answers if item.question_id == opened.id)
+    assert answer.llm_score == 0.0
+    assert answer.llm_feedback == "Не хватает примера"
+
+
+async def test_submit_survives_model_error(session):
+    checker = FakeChecker(error=LLMError("нет модели"))
+    _, service, student, _, assignment_id, test = await seed(session, checker=checker)
+    result = (await service.start(student.id, assignment_id)).result
+    closed, opened = test.questions[0], test.questions[2]
+    await service.save_answer(
+        student.id, result.id, closed.id, selected_option_id=closed.options[0].id, answer_text=None
+    )
+    await service.save_answer(
+        student.id, result.id, opened.id, selected_option_id=None, answer_text="Ответ"
+    )
+
+    submitted = await service.submit(student.id, result.id)
+
+    assert submitted.result.status is ResultStatus.auto_checked
+    assert submitted.result.auto_score == closed.points
+    answer = next(item for item in submitted.answers if item.question_id == opened.id)
+    assert answer.llm_score is None
+    assert answer.llm_feedback is None
+
+
+async def test_submit_skips_model_for_closed_questions(session):
+    checker = FakeChecker()
+    _, service, student, _, assignment_id, test = await seed(
+        session, [closed_question(1, 2)], checker=checker
+    )
+    result = (await service.start(student.id, assignment_id)).result
+    question = test.questions[0]
+    await service.save_answer(
+        student.id, result.id, question.id, selected_option_id=question.options[0].id, answer_text=None
+    )
+
+    await service.submit(student.id, result.id)
+
+    assert checker.review_calls == []

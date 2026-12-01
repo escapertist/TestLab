@@ -7,7 +7,7 @@ import httpx
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-from testlab.llm.output import Option, Question, Test
+from testlab.llm.output import Option, Question, Test, Verdict
 from testlab.models.enums import QuestionType
 
 PASSWORD = "secret123"
@@ -92,16 +92,29 @@ class FakeLLM:
 class FakeChecker:
     """Подменяет AnswerChecker в сервисах и в DI."""
 
-    def __init__(self, verdict: bool = True, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        verdict: bool = True,
+        error: Exception | None = None,
+        feedback: str = "Комментарий модели",
+    ) -> None:
         self.verdict = verdict
         self.error = error
+        self.feedback = feedback
         self.calls: list[tuple[str, str, str]] = []
+        self.review_calls: list[tuple[str, str, str]] = []
 
     async def check_answer(self, question: str, correct_answer: str, user_answer: str) -> bool:
         self.calls.append((question, correct_answer, user_answer))
         if self.error is not None:
             raise self.error
         return self.verdict
+
+    async def review_answer(self, question: str, correct_answer: str, user_answer: str) -> Verdict:
+        self.review_calls.append((question, correct_answer, user_answer))
+        if self.error is not None:
+            raise self.error
+        return Verdict(is_correct=self.verdict, feedback=self.feedback)
 
 
 async def register(client: httpx.AsyncClient, username: str, role: str = "teacher") -> dict:
