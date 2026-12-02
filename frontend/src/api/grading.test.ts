@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   attemptId,
-  closedTeacherAnswer,
   gradedTeacherResult,
   openTeacherAnswer,
   reviewDetail,
@@ -10,7 +9,7 @@ import {
   teacherResultList,
 } from "../test/fixtures";
 import { jsonBody, mockApi } from "../test/mockApi";
-import { getReview, gradeAnswer, gradeAttempt, listResults, recheckAnswer } from "./grading";
+import { getReview, gradeAttempt, listResults, recheckAnswer } from "./grading";
 
 describe("api проверки работ", () => {
   it("читает список попыток с фильтрами", async () => {
@@ -43,42 +42,6 @@ describe("api проверки работ", () => {
     expect(calls[0].url).toBe(`/api/results/${attemptId}/answers`);
     expect(review.items).toHaveLength(2);
     expect(review.items[1].answer?.llm_feedback).toBe(openTeacherAnswer.llm_feedback);
-  });
-
-  it("ставит оценку открытому ответу", async () => {
-    const calls = mockApi({
-      routes: {
-        [`PATCH /api/answers/${openTeacherAnswer.id}`]: {
-          body: { ...openTeacherAnswer, teacher_score: 1, teacher_comment: "Верно" },
-        },
-      },
-    });
-
-    const answer = await gradeAnswer(openTeacherAnswer.id, {
-      teacher_score: 1,
-      teacher_comment: "Верно",
-    });
-
-    expect(calls[0].method).toBe("PATCH");
-    expect(calls[0].url).toBe(`/api/answers/${openTeacherAnswer.id}`);
-    expect(jsonBody(calls[0])).toEqual({ teacher_score: 1, teacher_comment: "Верно" });
-    expect(answer.teacher_score).toBe(1);
-  });
-
-  it("передаёт текст сервера при отказе в оценке", async () => {
-    mockApi({
-      routes: {
-        [`PATCH /api/answers/${closedTeacherAnswer.id}`]: {
-          status: 400,
-          body: { detail: "Закрытые ответы оценивает автооценка" },
-        },
-      },
-    });
-
-    await expect(gradeAnswer(closedTeacherAnswer.id, { teacher_score: 1 })).rejects.toMatchObject({
-      status: 400,
-      detail: "Закрытые ответы оценивает автооценка",
-    });
   });
 
   it("перепроверяет ответ моделью", async () => {
@@ -114,20 +77,24 @@ describe("api проверки работ", () => {
     });
   });
 
-  it("фиксирует итог попытки", async () => {
+  it("отправляет оценки вместе с итогом", async () => {
     const calls = mockApi({
       routes: { [`POST /api/results/${attemptId}/grade`]: { body: gradedTeacherResult } },
     });
 
-    const result = await gradeAttempt(attemptId);
+    const body = {
+      answers: [{ answer_id: openTeacherAnswer.id, teacher_score: 1, teacher_comment: "Верно" }],
+    };
+    const result = await gradeAttempt(attemptId, body);
 
     expect(calls[0].method).toBe("POST");
     expect(calls[0].url).toBe(`/api/results/${attemptId}/grade`);
+    expect(jsonBody(calls[0])).toEqual(body);
     expect(result.status).toBe("graded");
     expect(result.final_score).toBe(2);
   });
 
-  it("передаёт конфликт статуса при фиксации итога", async () => {
+  it("передаёт отказ сервера при фиксации итога", async () => {
     mockApi({
       routes: {
         [`POST /api/results/${teacherResult.id}/grade`]: {
@@ -137,7 +104,7 @@ describe("api проверки работ", () => {
       },
     });
 
-    await expect(gradeAttempt(teacherResult.id)).rejects.toMatchObject({
+    await expect(gradeAttempt(teacherResult.id, { answers: [] })).rejects.toMatchObject({
       status: 409,
       detail: "Попытка уже оценена",
     });

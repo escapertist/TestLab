@@ -20,8 +20,7 @@ import { renderApp, seedUser } from "../test/renderApp";
 const testPath = `/api/tests/${testExample.id}`;
 const materialPath = `/api/materials/${material.id}`;
 const questionPath = (questionId: string) => `/api/questions/${questionId}`;
-const publishedTest = { ...testExample, status: "published" as const };
-const archivedTest = { ...testExample, status: "archived" as const };
+const assignedTest = { ...testExample, status: "assigned" as const };
 
 describe("карточка теста", () => {
   it("переименовывает черновик", async () => {
@@ -69,62 +68,38 @@ describe("карточка теста", () => {
     expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   });
 
-  it("публикует черновик и меняет набор действий", async () => {
-    const user = userEvent.setup();
+  it("не предлагает публикацию, архив и восстановление", async () => {
     seedUser();
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${testPath}`]: { body: testExample },
-        [`POST ${testPath}/publish`]: { body: publishedTest },
       },
     });
 
     const screen = renderApp([`/tests/${testExample.id}`]);
-    await user.click(await screen.findByRole("button", { name: "Опубликовать" }));
+    await screen.findByText("Что такое первичный ключ?");
 
-    expect(await screen.findByText("опубликован")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "В архив" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Опубликовать" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Переименовать" })).not.toBeInTheDocument();
-  });
-
-  it("архивирует опубликованный тест", async () => {
-    const user = userEvent.setup();
-    seedUser();
-    mockApi({
-      routes: {
-        "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
-        [`POST ${testPath}/archive`]: { body: archivedTest },
-      },
-    });
-
-    const screen = renderApp([`/tests/${testExample.id}`]);
-    await user.click(await screen.findByRole("button", { name: "В архив" }));
-
-    expect(await screen.findByText("архив")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Восстановить" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "В архив" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Восстановить" })).not.toBeInTheDocument();
   });
 
-  it("восстанавливает тест из архива", async () => {
-    const user = userEvent.setup();
+  it("назначенный тест можно только назначить дополнительно или удалить", async () => {
     seedUser();
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: archivedTest },
-        [`POST ${testPath}/restore`]: { body: testExample },
+        [`GET ${testPath}`]: { body: assignedTest },
       },
     });
 
     const screen = renderApp([`/tests/${testExample.id}`]);
-    await user.click(await screen.findByRole("button", { name: "Восстановить" }));
+    await screen.findByText("Что такое первичный ключ?");
 
-    expect(await screen.findByText("черновик")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Опубликовать" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Восстановить" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Назначения" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Удалить" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Переименовать" })).not.toBeInTheDocument();
   });
 
   it("показывает сообщение сервера при 409", async () => {
@@ -134,17 +109,21 @@ describe("карточка теста", () => {
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${testPath}`]: { body: testExample },
-        [`POST ${testPath}/publish`]: {
+        [`PATCH ${testPath}`]: {
           status: 409,
-          body: { detail: "Действие доступно только для черновика" },
+          body: { detail: "Тест уже назначен студентам: его содержимое изменить нельзя" },
         },
       },
     });
 
     const screen = renderApp([`/tests/${testExample.id}`]);
-    await user.click(await screen.findByRole("button", { name: "Опубликовать" }));
+    await user.click(await screen.findByRole("button", { name: "Переименовать" }));
+    await user.type(screen.getByLabelText("Название теста"), "!");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
-    expect(await screen.findByText("Действие доступно только для черновика")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Тест уже назначен студентам: его содержимое изменить нельзя"),
+    ).toBeInTheDocument();
   });
 
   it("удаляет тест с подтверждением и возвращает к материалу", async () => {
@@ -360,7 +339,7 @@ describe("вопросы черновика", () => {
         [`GET ${testPath}`]: { body: testExample },
         [`DELETE ${questionPath(closedQuestion.id)}`]: {
           status: 409,
-          body: { detail: "Действие доступно только для черновика" },
+          body: { detail: "Тест уже назначен студентам: вопросы изменить нельзя" },
         },
       },
     });
@@ -370,18 +349,20 @@ describe("вопросы черновика", () => {
     const dialog = screen.getByRole("dialog", { name: "Удаление вопроса" });
     await user.click(within(dialog).getByRole("button", { name: "Удалить" }));
 
-    expect(await screen.findByText("Действие доступно только для черновика")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Тест уже назначен студентам: вопросы изменить нельзя"),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(calls.filter((call) => call.method === "GET" && call.url === testPath)).toHaveLength(2);
     });
   });
 
-  it("не показывает действий над вопросами у опубликованного теста", async () => {
+  it("не показывает действий над вопросами у назначенного теста", async () => {
     seedUser();
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
       },
     });
 
@@ -393,23 +374,7 @@ describe("вопросы черновика", () => {
     expect(screen.queryByRole("button", { name: "Добавить вопрос" })).not.toBeInTheDocument();
   });
 
-  it("не показывает действий над вопросами у архивного теста", async () => {
-    seedUser();
-    mockApi({
-      routes: {
-        "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: archivedTest },
-      },
-    });
-
-    const screen = renderApp([`/tests/${testExample.id}`]);
-
-    expect(await screen.findByText("Что такое первичный ключ?")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Изменить вопрос/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Добавить вопрос" })).not.toBeInTheDocument();
-  });
-
-  it("показывает ссылку на назначения у черновика", async () => {
+  it("ведёт к назначениям из черновика", async () => {
     seedUser();
     mockApi({
       routes: {
@@ -420,22 +385,38 @@ describe("вопросы черновика", () => {
 
     const screen = renderApp([`/tests/${testExample.id}`]);
 
-    const link = await screen.findByRole("link", { name: "Назначения" });
+    const link = await screen.findByRole("link", { name: "Назначить" });
     expect(link).toHaveAttribute("href", `/tests/${testExample.id}/assignments`);
   });
 
-  it("показывает ссылку на назначения у опубликованного теста", async () => {
+  it("ведёт к назначениям из назначенного теста", async () => {
     seedUser();
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
       },
     });
 
     const screen = renderApp([`/tests/${testExample.id}`]);
 
-    expect(await screen.findByRole("link", { name: "Назначения" })).toBeInTheDocument();
+    const link = await screen.findByRole("link", { name: "Назначения" });
+    expect(link).toHaveAttribute("href", `/tests/${testExample.id}/assignments`);
+  });
+
+  it("не показывает проверку работ у черновика", async () => {
+    seedUser();
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: teacherUser },
+        [`GET ${testPath}`]: { body: testExample },
+      },
+    });
+
+    const screen = renderApp([`/tests/${testExample.id}`]);
+    await screen.findByText("Что такое первичный ключ?");
+
+    expect(screen.queryByRole("link", { name: "Проверить работы" })).not.toBeInTheDocument();
   });
 
   it("ведёт в проверку работ этого теста", async () => {
@@ -443,7 +424,7 @@ describe("вопросы черновика", () => {
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
       },
     });
 

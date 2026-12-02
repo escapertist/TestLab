@@ -3,9 +3,8 @@ import { describe, expect, it } from "vitest";
 import { saveSession } from "../auth/storage";
 import { teacherUser } from "../test/fixtures";
 import { jsonBody, mockApi } from "../test/mockApi";
-import { checkAnswers } from "./answers";
 import { listMaterials, downloadMaterialFile, uploadMaterial } from "./materials";
-import { generateTest } from "./tests";
+import { generateTest, renameTest } from "./tests";
 
 describe("api-модули", () => {
   it("собирает URL списка с limit и offset", async () => {
@@ -42,18 +41,12 @@ describe("api-модули", () => {
     });
   });
 
-  it("передаёт ответы на проверку", async () => {
-    const calls = mockApi({ routes: { "POST /api/answers/check": { body: { answers: [] } } } });
+  it("передаёт название при переименовании теста", async () => {
+    const calls = mockApi({ routes: { "PATCH /api/tests/t1": { body: {} } } });
 
-    await checkAnswers([
-      { question_id: "q1", question: "Столица Франции?", correct_answer: "Париж", user_answer: "" },
-    ]);
+    await renameTest("t1", "Новое название");
 
-    expect(jsonBody(calls[0])).toEqual({
-      answers: [
-        { question_id: "q1", question: "Столица Франции?", correct_answer: "Париж", user_answer: "" },
-      ],
-    });
+    expect(jsonBody(calls[0])).toEqual({ title: "Новое название" });
   });
 
   it("скачивает файл с заголовком авторизации", async () => {

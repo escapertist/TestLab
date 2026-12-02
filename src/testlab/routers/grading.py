@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from testlab.dependencies.auth import CurrentTeacher
 from testlab.dependencies.grading import get_grading_service
 from testlab.schemas.grading import (
-    AnswerGradeRequest,
+    GradeRequest,
     ResultListOut,
     ResultListQuery,
     ResultReviewOut,
@@ -18,7 +18,7 @@ from testlab.schemas.grading import (
 )
 from testlab.schemas.test import QuestionOut
 from testlab.schemas.user import UserSummaryOut
-from testlab.services.grading import AttemptReview, GradingService
+from testlab.services.grading import AnswerGrade, AttemptReview, GradingService
 
 results_review_router = APIRouter(prefix="/results", tags=["grading"])
 answers_review_router = APIRouter(prefix="/answers", tags=["grading"])
@@ -50,29 +50,23 @@ async def review_attempt(
     return _review_out(await service.review(user.id, str(result_id)))
 
 
-@answers_review_router.patch("/{answer_id}", response_model=TeacherAnswerOut)
-async def grade_answer(
-    answer_id: UUID,
-    payload: AnswerGradeRequest,
-    service: Annotated[GradingService, Depends(get_grading_service)],
-    user: CurrentTeacher,
-) -> TeacherAnswerOut:
-    answer = await service.grade_answer(
-        user.id,
-        str(answer_id),
-        teacher_score=payload.teacher_score,
-        teacher_comment=payload.teacher_comment,
-    )
-    return _answer_out(answer)
-
-
 @results_review_router.post("/{result_id}/grade", response_model=TeacherResultOut)
 async def grade_attempt(
     result_id: UUID,
     service: Annotated[GradingService, Depends(get_grading_service)],
     user: CurrentTeacher,
+    payload: GradeRequest | None = None,
 ) -> TeacherResultOut:
-    return _teacher_result_out(await service.grade(user.id, str(result_id)))
+    request = payload if payload is not None else GradeRequest()
+    result = await service.grade(
+        user.id,
+        str(result_id),
+        [
+            AnswerGrade(str(item.answer_id), item.teacher_score, item.teacher_comment)
+            for item in request.answers
+        ],
+    )
+    return _teacher_result_out(result)
 
 
 @answers_review_router.post("/{answer_id}/llm-check", response_model=TeacherAnswerOut)

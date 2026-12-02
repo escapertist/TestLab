@@ -7,6 +7,7 @@ import {
   attemptDetail,
   attemptId,
   attemptOpenQuestion,
+  gradedAttemptDetail,
   studentUser,
   submittedAssignment,
   submittedAttempt,
@@ -235,7 +236,9 @@ describe("экран попытки", () => {
     await user.click(await screen.findByRole("button", { name: "Завершить" }));
     await user.click(await screen.findByRole("link", { name: "Тесты" }));
 
-    expect(await screen.findByRole("link", { name: "Просмотреть ответы" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: new RegExp(submittedAssignment.test_title) }),
+    ).toBeInTheDocument();
     expect(calls.some((call) => call.url === "/api/assignments/my")).toBe(true);
   });
 
@@ -259,6 +262,8 @@ describe("экран попытки", () => {
     expect(screen.getByRole("radio", { name: attemptClosedQuestion.options[0].text })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Завершить тест" })).not.toBeInTheDocument();
     expect(screen.queryByText(/auto_score|final_score/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Итог:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/из 1(?!\d)/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "← Тесты" })).toHaveAttribute("href", "/assignments");
     expect(screen.getByRole("link", { name: "Вернуться к списку тестов" })).toHaveAttribute(
       "href",
@@ -268,5 +273,41 @@ describe("экран попытки", () => {
     const questions = screen.getByRole("list");
     const finished = screen.getByText("Тест завершён");
     expect(questions.compareDocumentPosition(finished) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("показывает итог и разбор по вопросам после проверки", async () => {
+    seedUser("student");
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        [attemptUrl]: { body: gradedAttemptDetail },
+      },
+    });
+
+    const screen = renderApp([attemptPath]);
+
+    expect(await screen.findByText("Итог: 1.5 из 2")).toBeInTheDocument();
+    expect(screen.getByText("1 из 1 · верно")).toBeInTheDocument();
+    expect(screen.getByText("0.5 из 1")).toBeInTheDocument();
+    expect(screen.getByText("Комментарий преподавателя: Не хватает примера")).toBeInTheDocument();
+    expect(screen.getByText("Проверка завершена. Баллы выставлены преподавателем.")).toBeInTheDocument();
+    expect(screen.queryByText(/комментарий модели/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/эталон/i)).not.toBeInTheDocument();
+  });
+
+  it("показывает «нет ответа» для неотвеченного вопроса проверенной попытки", async () => {
+    seedUser("student");
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        [attemptUrl]: { body: { ...gradedAttemptDetail, answers: [gradedAttemptDetail.answers[0]] } },
+      },
+    });
+
+    const screen = renderApp([attemptPath]);
+
+    expect(await screen.findByText("Итог: 1.5 из 2")).toBeInTheDocument();
+    expect(screen.getByText("нет ответа")).toBeInTheDocument();
+    expect(screen.queryByText(/Комментарий преподавателя/)).not.toBeInTheDocument();
   });
 });

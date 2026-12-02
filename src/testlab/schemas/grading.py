@@ -62,10 +62,19 @@ class ResultReviewOut(TeacherResultOut):
     items: list[ReviewItemOut] = Field(default_factory=list)
 
 
-class AnswerGradeRequest(BaseModel):
-    """Оценка открытого ответа: верхняя граница `points` проверяется в сервисе."""
+class OpenAnswerGrade(BaseModel):
+    """Оценка одного открытого ответа: верхняя граница `points` проверяется в сервисе."""
 
     model_config = ConfigDict(extra="forbid")
 
+    answer_id: UUID
     teacher_score: float = Field(ge=0)
     teacher_comment: str | None = None
+
+
+class GradeRequest(BaseModel):
+    """Оценки открытых ответов, сохраняемые вместе с итогом попытки."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answers: list[OpenAnswerGrade] = Field(default_factory=list)

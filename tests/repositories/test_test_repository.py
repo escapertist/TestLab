@@ -101,21 +101,23 @@ async def test_list_filters_by_material_and_status(session):
     uow, alice, _, first, second = await seed(session)
     draft, draft_questions = build_test(alice.id, first.id, "черновик", START, TestStatus.draft)
     await add_test(uow, draft, draft_questions)
-    published, published_questions = build_test(
-        alice.id, first.id, "опубликованный", START + timedelta(minutes=1), TestStatus.published
+    assigned, assigned_questions = build_test(
+        alice.id, first.id, "назначенный", START + timedelta(minutes=1), TestStatus.assigned
     )
-    await add_test(uow, published, published_questions)
+    await add_test(uow, assigned, assigned_questions)
     other, other_questions = build_test(alice.id, second.id, "другой материал", START + timedelta(minutes=2))
     await add_test(uow, other, other_questions)
 
     by_material, material_total = await uow.tests.list_by_teacher(alice.id, first.id, None, limit=10, offset=0)
-    by_status, status_total = await uow.tests.list_by_teacher(alice.id, None, TestStatus.published, limit=10, offset=0)
+    by_status, status_total = await uow.tests.list_by_teacher(
+        alice.id, None, TestStatus.assigned, limit=10, offset=0
+    )
     both, both_total = await uow.tests.list_by_teacher(alice.id, first.id, TestStatus.draft, limit=10, offset=0)
 
     assert material_total == 2
-    assert {item.title for item in by_material} == {"черновик", "опубликованный"}
+    assert {item.title for item in by_material} == {"черновик", "назначенный"}
     assert status_total == 1
-    assert [item.title for item in by_status] == ["опубликованный"]
+    assert [item.title for item in by_status] == ["назначенный"]
     assert both_total == 1
     assert [item.title for item in both] == ["черновик"]
 

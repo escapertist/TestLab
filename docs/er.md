@@ -101,6 +101,11 @@ erDiagram
 Уникальность: `assignments (test_id, student_id)`, `results (assignment_id)` — одна попытка на
 назначение, `answers (result_id, question_id)` — один ответ на вопрос попытки.
 
+`tests.status` — `draft` (назначений нет, содержимое редактируется) или `assigned` (есть хотя бы одно
+назначение, содержимое заморожено). Статус выставляется при назначении и откатывается в `draft`, когда
+отменено последнее назначение; ручных переходов нет. `results.status` — `in_progress` → `auto_checked`
+(на сдаче) → `graded` (после сохранения оценок и итога).
+
 Каскады (`ON DELETE CASCADE`): `materials → tests → questions → closed_question_options`,
 `tests → assignments → results → answers`, `questions → answers`. Удаление теста уносит назначения,
 попытки и ответы; удаление материала — тесты и всё, что ниже. У `results.graded_by` — `ON DELETE

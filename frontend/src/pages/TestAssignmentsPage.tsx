@@ -98,7 +98,6 @@ export function TestAssignmentsPage() {
   const test = testQuery.data;
   const assignments = assignmentsQuery.data?.items ?? [];
   const assignedIds = new Set(assignments.map((item) => item.student.id));
-  const canAssign = test.status === "published";
 
   return (
     <div className="space-y-4">
@@ -114,17 +113,9 @@ export function TestAssignmentsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <TestStatusBadge status={test.status} />
-          <Button disabled={!canAssign} onClick={() => setAssignOpen(true)}>
-            Назначить
-          </Button>
+          <Button onClick={() => setAssignOpen(true)}>Назначить</Button>
         </div>
       </div>
-
-      {!canAssign && (
-        <p className="text-xs text-slate-500">
-          Назначить можно только опубликованный тест: черновик и архив студентам не выдаются.
-        </p>
-      )}
 
       {assignedCount !== null && (
         <Alert variant="success" title="Назначение создано">
@@ -155,15 +146,11 @@ export function TestAssignmentsPage() {
         <Card className="text-center">
           <h2 className="text-lg font-semibold">Тест ещё никому не назначен</h2>
           <p className="mt-2 text-sm text-slate-600">
-            {canAssign
-              ? "Выберите студентов, и тест появится в их назначениях."
-              : "Опубликуйте тест, чтобы назначать его студентам."}
+            Выберите студентов, и тест появится в их назначениях.
           </p>
-          {canAssign && (
-            <Button className="mt-4" onClick={() => setAssignOpen(true)}>
-              Назначить
-            </Button>
-          )}
+          <Button className="mt-4" onClick={() => setAssignOpen(true)}>
+            Назначить
+          </Button>
         </Card>
       )}
 

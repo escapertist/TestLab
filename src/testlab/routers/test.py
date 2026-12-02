@@ -75,33 +75,6 @@ async def update_test(
     return TestOut.model_validate(await service.update_title(user.id, str(test_id), payload.title))
 
 
-@tests_router.post("/{test_id}/publish", response_model=TestOut)
-async def publish_test(
-    test_id: UUID,
-    service: Annotated[TestService, Depends(get_test_service)],
-    user: CurrentTeacher,
-) -> TestOut:
-    return TestOut.model_validate(await service.publish(user.id, str(test_id)))
-
-
-@tests_router.post("/{test_id}/archive", response_model=TestOut)
-async def archive_test(
-    test_id: UUID,
-    service: Annotated[TestService, Depends(get_test_service)],
-    user: CurrentTeacher,
-) -> TestOut:
-    return TestOut.model_validate(await service.archive(user.id, str(test_id)))
-
-
-@tests_router.post("/{test_id}/restore", response_model=TestOut)
-async def restore_test(
-    test_id: UUID,
-    service: Annotated[TestService, Depends(get_test_service)],
-    user: CurrentTeacher,
-) -> TestOut:
-    return TestOut.model_validate(await service.restore(user.id, str(test_id)))
-
-
 @tests_router.delete("/{test_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_test(
     test_id: UUID,

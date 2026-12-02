@@ -15,7 +15,7 @@ import { saveBlob } from "../download";
 import { formatDateTime } from "../utils/format";
 
 const TESTS_PAGE_SIZE = 20;
-const TAB_COUNTS = ["all", "draft", "published", "archived"] as const;
+const TAB_COUNTS = ["all", "draft", "assigned"] as const;
 
 type TabStatus = (typeof TAB_COUNTS)[number];
 
@@ -33,16 +33,10 @@ const TEST_TABS: { status: TabStatus; label: string; emptyTitle: string; emptyHi
     emptyHint: "Сгенерируйте тест по тексту PDF: модель составит закрытые и открытые вопросы с ответами.",
   },
   {
-    status: "published",
-    label: "Опубликованные",
-    emptyTitle: "Опубликованных тестов нет",
-    emptyHint: "Опубликуйте черновик в карточке теста — он появится здесь.",
-  },
-  {
-    status: "archived",
-    label: "Архив",
-    emptyTitle: "Архив пуст",
-    emptyHint: "Сюда попадают тесты, отправленные в архив из карточки теста.",
+    status: "assigned",
+    label: "Назначенные",
+    emptyTitle: "Назначенных тестов нет",
+    emptyHint: "Назначьте тест студентам в его карточке — он появится здесь.",
   },
 ];
 

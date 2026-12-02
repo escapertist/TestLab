@@ -110,7 +110,7 @@ class QuestionService:
         if test is None:
             raise NotFoundError("Тест не найден")
         if test.status is not TestStatus.draft:
-            raise ConflictError("Действие доступно только для черновика")
+            raise ConflictError("Тест уже назначен студентам: вопросы изменить нельзя")
         return test
 
     @staticmethod

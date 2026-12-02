@@ -1,6 +1,7 @@
 """Репозиторий попыток: связь с назначением, владелец, ответы, наличие назначений."""
 
 import pytest
+from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
 from testlab.models.assignment import Assignment
@@ -30,7 +31,7 @@ async def seed(session) -> tuple[UnitOfWork, OrmTest, User, User]:
             teacher_id=teacher.id,
             material_id=material.id,
             title="Тест",
-            status=TestStatus.published,
+            status=TestStatus.assigned,
         ),
         [
             Question(
@@ -67,7 +68,7 @@ async def make_foreign_attempt(uow: UnitOfWork, student: User) -> Result:
             teacher_id=teacher.id,
             material_id=material.id,
             title="Чужой тест",
-            status=TestStatus.published,
+            status=TestStatus.assigned,
         ),
         [
             Question(
@@ -171,6 +172,15 @@ async def test_list_by_teacher_returns_only_own_attempts(session):
     assert total == 1
     assert items[0].assignment.student.id == student.id
     assert items[0].assignment.test.title == test.title
+
+
+async def test_list_by_teacher_does_not_load_answers(session):
+    uow, test, student, _ = await seed(session)
+    await make_attempt(uow, test, student)
+
+    items, _ = await uow.results.list_by_teacher(test.teacher_id, None, None, None, 20, 0)
+
+    assert "answers" in inspect(items[0]).unloaded
 
 
 async def test_list_by_teacher_filters_and_paginates(session):

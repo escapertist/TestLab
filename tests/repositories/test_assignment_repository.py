@@ -28,7 +28,7 @@ async def seed(session) -> tuple[UnitOfWork, User, User, User, Test]:
             teacher_id=alice.id,
             material_id=material.id,
             title="Тест",
-            status=TestStatus.published,
+            status=TestStatus.assigned,
         ),
         [],
     )

@@ -38,7 +38,7 @@
 
 ### Requirement: Состояние попытки показывает вопросы без правильности
 
-`GET /results/{result_id}` SHALL возвращать `200` → `{id, assignment_id, test_id, test_title, status, auto_score, final_score, questions: [{id, type, text, points, order_index, options: [{id, text, order_index}]}], answers: [{question_id, selected_option_id, answer_text}]}`. Поля `is_correct`, `reference_answer` и `is_correct_auto` SHALL NOT попадать в ответ.
+`GET /results/{result_id}` SHALL возвращать `200` → попытку с `questions` без признака правильности и `answers` со своими ответами, `score` и `teacher_comment`. Поля `is_correct`, `reference_answer`, `is_correct_auto`, `llm_score` и `llm_feedback` SHALL NOT попадать в ответ. `score` и `teacher_comment` SHALL быть заполнены только при статусе `graded`, иначе `null`.
 
 #### Scenario: Закрытый вопрос без флага правильности
 
@@ -53,7 +53,29 @@
 #### Scenario: Свои ответы рядом с вопросами
 
 - **WHEN** студент сохранил ответы и запрашивает состояние попытки
-- **THEN** ответы приходят в `answers`, по элементу на сохранённый ответ, без `is_correct_auto`
+- **THEN** ответы приходят в `answers`, по элементу на сохранённый ответ
+- **AND** у каждого элемента `score` и `teacher_comment` равны `null`
+
+#### Scenario: Баллы за вопросы после проверки
+
+- **WHEN** преподаватель выставил итог, и студент запрашивает состояние попытки
+- **THEN** у закрытого ответа `score` равен `points` вопроса при верном ответе и `0` иначе
+- **AND** у открытого ответа `score` равен `teacher_score`, а `teacher_comment` — комментарию преподавателя
+
+#### Scenario: Проверка ещё не завершена
+
+- **WHEN** попытка в статусе `auto_checked`
+- **THEN** `score` и `teacher_comment` у всех ответов равны `null`, даже если закрытые вопросы уже оценены автооценкой
+
+#### Scenario: Вердикт модели скрыт
+
+- **WHEN** при сдаче модель проверила открытый ответ и заполнила `llm_score` и `llm_feedback`
+- **THEN** этих полей нет в ответе ни до, ни после проверки преподавателем
+
+#### Scenario: Вопрос без ответа
+
+- **WHEN** студент не отвечал на вопрос попытки
+- **THEN** элемента для этого вопроса нет в `answers`, а `score` за него не отдаётся
 
 #### Scenario: Чужая попытка
 

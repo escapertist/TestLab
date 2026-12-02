@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from testlab.schemas.result import (
     AnswerSaveRequest,
+    AttemptAnswerResultOut,
     AttemptOptionOut,
     AttemptQuestionOut,
     ResultDetailOut,
@@ -84,3 +85,13 @@ def test_result_out_serializes_scores():
         "auto_score": 2.0,
         "final_score": 2.0,
     }
+
+
+def test_attempt_answer_result_adds_only_grades():
+    fields = set(AttemptAnswerResultOut.model_fields)
+    answer = AttemptAnswerResultOut(question_id=QUESTION_ID)
+
+    assert fields == {"question_id", "selected_option_id", "answer_text", "score", "teacher_comment"}
+    assert answer.score is None
+    assert answer.teacher_comment is None
+    assert not [name for name in fields if name.startswith("llm_")]

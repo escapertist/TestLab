@@ -10,7 +10,7 @@ import { ResultStatusBadge } from "../components/ResultStatusBadge";
 import { Alert, Button, Card } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
 import { useResultCounts } from "../hooks/useResultCounts";
-import { formatDateTime } from "../utils/format";
+import { formatDateTime, formatScore } from "../utils/format";
 
 const PAGE_SIZE = 20;
 
@@ -47,10 +47,6 @@ const TABS: Tab[] = [
     emptyHint: "Никто ещё не проходил ваши тесты: назначьте тест студентам.",
   },
 ];
-
-function scoreText(value: number | null): string {
-  return value === null ? "—" : String(value);
-}
 
 export function GradingPage() {
   const [searchParams] = useSearchParams();
@@ -178,8 +174,8 @@ export function GradingPage() {
                       {item.test_title} · сдана {formatDateTime(item.created_at)}
                     </p>
                     <p className="text-xs text-slate-500">
-                      автооценка: {scoreText(item.auto_score)}
-                      {item.status === "graded" && ` · итог: ${scoreText(item.final_score)}`}
+                      автооценка: {formatScore(item.auto_score)}
+                      {item.status === "graded" && ` · итог: ${formatScore(item.final_score)}`}
                     </p>
                   </div>
                   <ResultStatusBadge status={item.status} />

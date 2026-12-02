@@ -178,6 +178,20 @@ async def create_test(
     return await client.post(f"/materials/{material_id}/tests", headers=headers, **kwargs)
 
 
+async def assign_test(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    test_id: str,
+    student_ids: list[str],
+) -> httpx.Response:
+    """Назначение теста: единственный переход теста в `assigned`."""
+    return await client.post(
+        f"/tests/{test_id}/assignments",
+        json={"student_ids": student_ids},
+        headers=headers,
+    )
+
+
 async def build_assigned_test(
     client: httpx.AsyncClient,
     teacher: dict,
@@ -186,7 +200,7 @@ async def build_assigned_test(
     closed_count: int = 1,
     open_count: int = 1,
 ) -> dict:
-    """Опубликованный тест с назначением студенту; в ответе есть `assignment_id`."""
+    """Тест с назначением студенту; в ответе есть `assignment_id`."""
     material = await upload_material(client, teacher["headers"])
     assert material.status_code == 201, material.text
     created = await create_test(
@@ -201,13 +215,7 @@ async def build_assigned_test(
     assert created.status_code == 201, created.text
     test = created.json()
 
-    published = await client.post(f"/tests/{test['id']}/publish", headers=teacher["headers"])
-    assert published.status_code == 200, published.text
-    assigned = await client.post(
-        f"/tests/{test['id']}/assignments",
-        json={"student_ids": [student["id"]]},
-        headers=teacher["headers"],
-    )
+    assigned = await assign_test(client, teacher["headers"], test["id"], [student["id"]])
     assert assigned.status_code == 201, assigned.text
     test["assignment_id"] = assigned.json()["items"][0]["id"]
     return test

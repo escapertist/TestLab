@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from testlab.errors import (
     AnswerValidationError,
@@ -34,12 +35,21 @@ class StartedAttempt:
 
 
 @dataclass(frozen=True, slots=True)
+class AnswerGrade:
+    """Выставленные баллы за ответ и комментарий преподавателя."""
+
+    score: float
+    comment: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class AttemptDetail:
     """Попытка с тестом и ответами на момент чтения."""
 
     result: Result
     test: Test
     answers: tuple[Answer, ...]
+    answer_grades: Mapping[str, AnswerGrade] = field(default_factory=dict)
 
 
 class ResultService:
@@ -79,7 +89,8 @@ class ResultService:
             # Тест удаляется каскадом вместе с попыткой; ветка страхует от рассинхрона.
             raise NotFoundError("Попытка не найдена")
         answers = await self.uow.results.list_answers(result.id)
-        return AttemptDetail(result, test, self._ordered_answers(test, answers))
+        ordered = self._ordered_answers(test, answers)
+        return AttemptDetail(result, test, ordered, self._answer_grades(result, test, ordered))
 
     async def save_answer(
         self,
@@ -138,17 +149,32 @@ class ResultService:
             if answer is not None:
                 answer.is_correct_auto = is_correct
 
-        await self._precheck_open_answers(detail.test, answers)
-
         detail.result.auto_score = auto_score
         detail.result.status = ResultStatus.auto_checked
 
+        # Автооценка и статус фиксируются до вызова модели: транзакция не держится
+        # на время сетевого I/O.
         try:
             await self.uow.commit()
         except Exception as error:
             await self.uow.rollback()
             raise PersistenceError("Не удалось сдать попытку") from error
+
+        await self._precheck_open_answers(detail.test, answers)
+        if not await self._save_verdicts():
+            # После rollback объекты просрочены: читаем зафиксированное состояние.
+            return await self.get(student_id, result_id)
         return detail
+
+    async def _save_verdicts(self) -> bool:
+        """Best-effort запись вердиктов модели: сдача уже зафиксирована первым коммитом."""
+        try:
+            await self.uow.commit()
+        except Exception as error:
+            logger.warning("Не удалось сохранить вердикты модели: %s", error)
+            await self.uow.rollback()
+            return False
+        return True
 
     async def _precheck_open_answers(self, test: Test, answers: dict[str, Answer]) -> None:
         """Подсказка модели преподавателю: сбой проверки не мешает ни сдаче, ни другим ответам."""
@@ -175,6 +201,32 @@ class ResultService:
         return any(
             option.id == answer.selected_option_id and option.is_correct for option in question.options
         )
+
+    @classmethod
+    def _awarded_points(cls, question: Question, answer: Answer) -> float | None:
+        """Балл за вопрос: закрытый решает автооценка, открытый — преподаватель."""
+        if question.type is QuestionType.open:
+            return answer.teacher_score
+        return question.points if cls._is_correct(question, answer) else 0.0
+
+    @classmethod
+    def _answer_grades(
+        cls, result: Result, test: Test, answers: tuple[Answer, ...]
+    ) -> dict[str, AnswerGrade]:
+        """Баллы по вопросам студент видит только после проверки преподавателем."""
+        if result.status is not ResultStatus.graded:
+            return {}
+        by_question = {answer.question_id: answer for answer in answers}
+        grades: dict[str, AnswerGrade] = {}
+        for question in test.questions:
+            answer = by_question.get(question.id)
+            if answer is None:
+                continue
+            score = cls._awarded_points(question, answer)
+            if score is None:
+                continue
+            grades[question.id] = AnswerGrade(score, answer.teacher_comment)
+        return grades
 
     @staticmethod
     def _require_answer_shape(

@@ -4,8 +4,10 @@ import userEvent from "@testing-library/user-event";
 import {
   attemptDetail,
   continuedAssignment,
+  gradedAssignment,
   myAssignment,
   myAssignmentList,
+  myAssignmentsInFourStates,
   myAssignmentsInThreeStates,
   startedAttempt,
   studentUser,
@@ -81,11 +83,52 @@ describe("страница назначений студента", () => {
     expect(await screen.findByRole("heading", { level: 2, name: myAssignment.test_title })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Начать" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Продолжить" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Просмотреть ответы" }),
-    ).toHaveAttribute("href", `/results/${submittedAssignment.result_id}`);
+    expect(screen.getByRole("link", { name: new RegExp(submittedAssignment.test_title) })).toHaveAttribute(
+      "href",
+      `/results/${submittedAssignment.result_id}`,
+    );
+    expect(screen.queryByText("Просмотреть ответы")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: continuedAssignment.test_title })).toBeInTheDocument();
     expect(screen.queryByText(/следующем обновлении/)).not.toBeInTheDocument();
+  });
+
+  it("показывает оценку проверенного теста", async () => {
+    seedUser("student");
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentsInFourStates },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+
+    expect(await screen.findByText("На проверке")).toBeInTheDocument();
+    expect(screen.getByText("Оценка 1.5/2")).toBeInTheDocument();
+    expect(screen.queryByText("Тест проверен")).not.toBeInTheDocument();
+    expect(screen.getAllByText("Надо сделать")).toHaveLength(2);
+    expect(
+      screen.getByRole("heading", { level: 2, name: gradedAssignment.test_title }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: new RegExp(gradedAssignment.test_title) })).toHaveAttribute(
+      "href",
+      `/results/${gradedAssignment.result_id}`,
+    );
+  });
+
+  it("не показывает балл до проверки", async () => {
+    seedUser("student");
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: myAssignmentsInThreeStates },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+
+    expect(await screen.findByText("На проверке")).toBeInTheDocument();
+    expect(screen.queryByText(/Оценка/)).not.toBeInTheDocument();
   });
 
   it("начинает попытку и открывает её экран", async () => {
@@ -121,7 +164,9 @@ describe("страница назначений студента", () => {
     const screen = renderApp(["/assignments"]);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("link", { name: "Просмотреть ответы" }));
+    await user.click(
+      await screen.findByRole("link", { name: new RegExp(submittedAssignment.test_title) }),
+    );
 
     expect(await screen.findByRole("heading", { level: 1, name: attemptDetail.test_title })).toBeInTheDocument();
     expect(calls.some((call) => call.url.endsWith("/start"))).toBe(false);

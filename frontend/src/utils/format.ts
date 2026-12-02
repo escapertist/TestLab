@@ -5,3 +5,7 @@ export function formatDateTime(value: string): string {
   }
   return date.toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
 }
+
+export function formatScore(value: number | null): string {
+  return value === null ? "—" : String(value);
+}

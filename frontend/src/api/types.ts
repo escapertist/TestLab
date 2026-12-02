@@ -1,5 +1,5 @@
 export type UserRole = "teacher" | "student";
-export type TestStatus = "draft" | "published" | "archived";
+export type TestStatus = "draft" | "assigned";
 export type QuestionType = "closed" | "open";
 export type ResultStatus = "in_progress" | "auto_checked" | "graded";
 
@@ -120,21 +120,6 @@ export interface TestCreateRequest {
   options_count: number;
 }
 
-export interface CheckItemRequest {
-  question_id: string;
-  question: string;
-  correct_answer: string;
-  user_answer: string;
-}
-
-export interface CheckResult extends CheckItemRequest {
-  is_correct: boolean;
-}
-
-export interface CheckResponse {
-  answers: CheckResult[];
-}
-
 export interface UserSummaryOut {
   id: string;
   username: string;
@@ -167,10 +152,11 @@ export interface MyAssignmentOut {
   id: string;
   test_id: string;
   test_title: string;
-  test_status: TestStatus;
   created_at: string;
   result_id: string | null;
   result_status: ResultStatus | null;
+  final_score: number | null;
+  max_score: number;
 }
 
 export interface MyAssignmentListOut {
@@ -199,6 +185,11 @@ export interface AttemptAnswerOut {
   answer_text: string | null;
 }
 
+export interface AttemptAnswerResultOut extends AttemptAnswerOut {
+  score: number | null;
+  teacher_comment: string | null;
+}
+
 export interface AnswerSaveRequest {
   selected_option_id?: string;
   answer_text?: string;
@@ -216,7 +207,7 @@ export interface ResultOut {
 export interface ResultDetailOut extends ResultOut {
   test_title: string;
   questions: AttemptQuestionOut[];
-  answers: AttemptAnswerOut[];
+  answers: AttemptAnswerResultOut[];
 }
 
 export interface TeacherResultOut extends ResultOut {
@@ -252,9 +243,14 @@ export interface ResultReviewOut extends TeacherResultOut {
   items: ResultReviewItemOut[];
 }
 
-export interface AnswerGradeRequest {
+export interface OpenAnswerGrade {
+  answer_id: string;
   teacher_score: number;
   teacher_comment?: string | null;
+}
+
+export interface GradeRequest {
+  answers: OpenAnswerGrade[];
 }
 
 export interface HealthOut {

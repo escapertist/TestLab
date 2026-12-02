@@ -43,18 +43,6 @@ export function renameTest(testId: string, title: string): Promise<TestOut> {
   return request<TestOut>(`/tests/${testId}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
-export function publishTest(testId: string): Promise<TestOut> {
-  return request<TestOut>(`/tests/${testId}/publish`, { method: "POST" });
-}
-
-export function archiveTest(testId: string): Promise<TestOut> {
-  return request<TestOut>(`/tests/${testId}/archive`, { method: "POST" });
-}
-
-export function restoreTest(testId: string): Promise<TestOut> {
-  return request<TestOut>(`/tests/${testId}/restore`, { method: "POST" });
-}
-
 export function deleteTest(testId: string): Promise<void> {
   return request<void>(`/tests/${testId}`, { method: "DELETE" });
 }

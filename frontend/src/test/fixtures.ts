@@ -112,15 +112,15 @@ export const testSummary: TestSummaryOut = {
   created_at: testExample.created_at,
 };
 
-export const publishedTestSummary: TestSummaryOut = {
+export const assignedTestSummary: TestSummaryOut = {
   ...testSummary,
   id: "99999999-9999-9999-9999-999999999999",
   title: "Зачётный тест по лекции 2",
-  status: "published",
+  status: "assigned",
   created_at: "2026-11-20T08:00:00Z",
 };
 
-export const testList: TestListOut = { items: [testSummary, publishedTestSummary], total: 2 };
+export const testList: TestListOut = { items: [testSummary, assignedTestSummary], total: 2 };
 
 export const materialWithTest: MaterialDetailOut = { ...material, test: testExample };
 
@@ -161,10 +161,11 @@ export const myAssignment: MyAssignmentOut = {
   id: assignmentItem.id,
   test_id: testExample.id,
   test_title: testExample.title,
-  test_status: "published",
   created_at: assignmentItem.created_at,
   result_id: null,
   result_status: null,
+  final_score: null,
+  max_score: 2,
 };
 
 export const myAssignmentList: MyAssignmentListOut = { items: [myAssignment], total: 1 };
@@ -221,11 +222,37 @@ export const submittedAttemptDetail: ResultDetailOut = {
       question_id: attemptClosedQuestion.id,
       selected_option_id: attemptClosedQuestion.options[0].id,
       answer_text: null,
+      score: null,
+      teacher_comment: null,
     },
     {
       question_id: attemptOpenQuestion.id,
       selected_option_id: null,
       answer_text: "Ответ студента",
+      score: null,
+      teacher_comment: null,
+    },
+  ],
+};
+
+export const gradedAttemptDetail: ResultDetailOut = {
+  ...submittedAttemptDetail,
+  status: "graded",
+  final_score: 1.5,
+  answers: [
+    {
+      question_id: attemptClosedQuestion.id,
+      selected_option_id: attemptClosedQuestion.options[0].id,
+      answer_text: null,
+      score: 1,
+      teacher_comment: null,
+    },
+    {
+      question_id: attemptOpenQuestion.id,
+      selected_option_id: null,
+      answer_text: "Ответ студента",
+      score: 0.5,
+      teacher_comment: "Не хватает примера",
     },
   ],
 };
@@ -261,9 +288,23 @@ export const submittedAssignment: MyAssignmentOut = {
   result_status: "auto_checked",
 };
 
+export const gradedAssignment: MyAssignmentOut = {
+  ...myAssignment,
+  id: "18181818-1818-1818-1818-181818181818",
+  test_title: "Проверенный тест",
+  result_id: gradedAttemptDetail.id,
+  result_status: "graded",
+  final_score: 1.5,
+};
+
 export const myAssignmentsInThreeStates: MyAssignmentListOut = {
   items: [myAssignment, continuedAssignment, submittedAssignment],
   total: 3,
+};
+
+export const myAssignmentsInFourStates: MyAssignmentListOut = {
+  items: [myAssignment, continuedAssignment, submittedAssignment, gradedAssignment],
+  total: 4,
 };
 
 export const closedTeacherAnswer: TeacherAnswerOut = {

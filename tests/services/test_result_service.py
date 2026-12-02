@@ -18,6 +18,7 @@ from testlab.services.result import (
     FOREIGN_OPTION_MESSAGE,
     OPEN_ANSWER_MESSAGE,
     SUBMITTED_ATTEMPT_MESSAGE,
+    AnswerGrade,
     ResultService,
 )
 from tests.helpers import FakeChecker
@@ -81,7 +82,7 @@ async def seed(
             teacher_id=teacher.id,
             material_id=material.id,
             title="Тест",
-            status=TestStatus.published,
+            status=TestStatus.assigned,
         ),
         questions if questions is not None else [closed_question(1, 1), closed_question(2, 2), open_question(3, 3)],
     )
@@ -401,3 +402,74 @@ async def test_submit_keeps_verdicts_of_other_open_answers(session):
     assert answers[second.id].llm_score == second.points
     assert answers[second.id].llm_feedback == "Проверено"
     assert checker.calls == [first.text, second.text]
+
+
+async def test_submit_survives_verdict_commit_failure(session):
+    checker = FakeChecker(verdict=True, feedback="Ответ верный")
+    uow, service, student, _, assignment_id, test = await seed(session, checker=checker)
+    result = (await service.start(student.id, assignment_id)).result
+    opened = test.questions[2]
+    await service.save_answer(
+        student.id, result.id, opened.id, selected_option_id=None, answer_text="Ответ"
+    )
+
+    calls = {"count": 0}
+    original_commit = uow.commit
+
+    async def flaky_commit() -> None:
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("БД недоступна")
+        await original_commit()
+
+    uow.commit = flaky_commit
+
+    submitted = await service.submit(student.id, result.id)
+
+    assert submitted.result.status is ResultStatus.auto_checked
+    answer = next(item for item in submitted.answers if item.question_id == opened.id)
+    assert answer.llm_score is None
+    assert answer.llm_feedback is None
+
+
+async def test_grades_are_hidden_until_teacher_finishes(session):
+    _, service, student, _, assignment_id, test = await seed(session)
+    result = (await service.start(student.id, assignment_id)).result
+    closed, opened = test.questions[0], test.questions[2]
+    await service.save_answer(
+        student.id, result.id, closed.id, selected_option_id=closed.options[0].id, answer_text=None
+    )
+    await service.save_answer(
+        student.id, result.id, opened.id, selected_option_id=None, answer_text="Ответ"
+    )
+    await service.submit(student.id, result.id)
+
+    detail = await service.get(student.id, result.id)
+
+    assert detail.result.status is ResultStatus.auto_checked
+    assert detail.answer_grades == {}
+
+
+async def test_grades_are_visible_after_teacher_finishes(session):
+    _, service, student, _, assignment_id, test = await seed(session)
+    result = (await service.start(student.id, assignment_id)).result
+    closed, unanswered, opened = test.questions
+    await service.save_answer(
+        student.id, result.id, closed.id, selected_option_id=closed.options[0].id, answer_text=None
+    )
+    await service.save_answer(
+        student.id, result.id, opened.id, selected_option_id=None, answer_text="Ответ"
+    )
+    submitted = await service.submit(student.id, result.id)
+    submitted.result.status = ResultStatus.graded
+    open_answer = next(item for item in submitted.answers if item.question_id == opened.id)
+    open_answer.teacher_score = 0.5
+    open_answer.teacher_comment = "Не хватает примера"
+    await session.commit()
+
+    detail = await service.get(student.id, result.id)
+
+    assert detail.answer_grades[closed.id] == AnswerGrade(closed.points, None)
+    assert detail.answer_grades[opened.id] == AnswerGrade(0.5, "Не хватает примера")
+    assert unanswered.id not in detail.answer_grades
+

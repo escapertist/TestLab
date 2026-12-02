@@ -10,11 +10,12 @@ from testlab.dependencies.result import get_result_service
 from testlab.schemas.result import (
     AnswerSaveRequest,
     AttemptAnswerOut,
+    AttemptAnswerResultOut,
     AttemptQuestionOut,
     ResultDetailOut,
     ResultOut,
 )
-from testlab.services.result import AttemptDetail, ResultService
+from testlab.services.result import AnswerGrade, AttemptDetail, ResultService
 
 assignment_attempt_router = APIRouter(prefix="/assignments", tags=["attempts"])
 results_router = APIRouter(prefix="/results", tags=["attempts"])
@@ -84,6 +85,17 @@ def _result_out(result, test_id: str) -> ResultOut:
     )
 
 
+def _answer_out(answer, grade: AnswerGrade | None) -> AttemptAnswerResultOut:
+    """Балл и комментарий приходят только для проверенной попытки."""
+    return AttemptAnswerResultOut(
+        question_id=answer.question_id,
+        selected_option_id=answer.selected_option_id,
+        answer_text=answer.answer_text,
+        score=grade.score if grade is not None else None,
+        teacher_comment=grade.comment if grade is not None else None,
+    )
+
+
 def _detail_out(detail: AttemptDetail) -> ResultDetailOut:
     return ResultDetailOut(
         id=detail.result.id,
@@ -95,11 +107,7 @@ def _detail_out(detail: AttemptDetail) -> ResultDetailOut:
         test_title=detail.test.title,
         questions=[AttemptQuestionOut.model_validate(question) for question in detail.test.questions],
         answers=[
-            AttemptAnswerOut(
-                question_id=answer.question_id,
-                selected_option_id=answer.selected_option_id,
-                answer_text=answer.answer_text,
-            )
+            _answer_out(answer, detail.answer_grades.get(answer.question_id))
             for answer in detail.answers
         ],
     )

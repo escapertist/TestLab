@@ -50,6 +50,13 @@ class AttemptAnswerOut(BaseModel):
     answer_text: str | None = None
 
 
+class AttemptAnswerResultOut(AttemptAnswerOut):
+    """Ответ в проверенной попытке: балл за вопрос и комментарий преподавателя."""
+
+    score: float | None = None
+    teacher_comment: str | None = None
+
+
 class AnswerSaveRequest(BaseModel):
     """Тело сохранения ответа: ровно одно поле под тип вопроса."""
 
@@ -71,4 +78,4 @@ class ResultDetailOut(ResultOut):
 
     test_title: str
     questions: list[AttemptQuestionOut] = Field(default_factory=list)
-    answers: list[AttemptAnswerOut] = Field(default_factory=list)
+    answers: list[AttemptAnswerResultOut] = Field(default_factory=list)

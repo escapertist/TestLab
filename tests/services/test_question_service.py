@@ -4,11 +4,12 @@ import pytest
 from sqlalchemy import func, select
 
 from testlab.errors import ConflictError, NotFoundError, QuestionValidationError
-from testlab.models.enums import QuestionType, TestStatus
+from testlab.models.enums import QuestionType, TestStatus, UserRole
 from testlab.models.material import Material
 from testlab.models.test import ClosedQuestionOption, Question, Test
 from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
+from testlab.services.assignment import AssignmentService
 from testlab.services.question import OptionInput, QuestionService
 
 OPTIONS = [OptionInput(text="Верно", is_correct=True), OptionInput(text="Неверно", is_correct=False)]
@@ -111,7 +112,7 @@ async def test_rejects_question_over_limit(session):
     assert await count(session, Question) == 20
 
 
-@pytest.mark.parametrize("status", [TestStatus.published, TestStatus.archived])
+@pytest.mark.parametrize("status", [TestStatus.assigned])
 async def test_rejects_new_question_outside_draft(session, status):
     uow, alice, _, test = await build(session, status=status)
     service = QuestionService(uow)
@@ -229,8 +230,8 @@ async def test_rejects_empty_reference_answer(session):
         await service.update_question(alice.id, opened.id, reference_answer="   ")
 
 
-async def test_rejects_update_of_published_question(session):
-    uow, alice, _, test = await build(session, status=TestStatus.published)
+async def test_rejects_update_of_assigned_question(session):
+    uow, alice, _, test = await build(session, status=TestStatus.assigned)
     service = QuestionService(uow)
 
     with pytest.raises(ConflictError):
@@ -289,9 +290,38 @@ async def test_cascade_on_not_last_question_keeps_test(session):
     assert await count(session, Question) == 2
 
 
-async def test_rejects_delete_of_published_question(session):
-    uow, alice, _, test = await build(session, status=TestStatus.published)
+async def test_rejects_delete_of_assigned_question(session):
+    uow, alice, _, test = await build(session, status=TestStatus.assigned)
     service = QuestionService(uow)
 
     with pytest.raises(ConflictError):
         await service.delete_question(alice.id, test.questions[0].id, cascade=True)
+
+
+async def test_edit_opens_again_after_cancelling_assignments(session):
+    uow, alice, _, test = await build(session, questions=1)
+    student = await uow.users.create(
+        User(username="student", password_hash="x", full_name="Студент", role=UserRole.student)
+    )
+    assignment = (await AssignmentService(uow).assign(alice.id, test.id, [student.id]))[0]
+    service = QuestionService(uow)
+
+    with pytest.raises(ConflictError):
+        await service.add_question(
+            alice.id,
+            test.id,
+            question_type=QuestionType.open,
+            text="Поздно",
+            reference_answer="Эталон",
+        )
+
+    await AssignmentService(uow).cancel(alice.id, assignment.id)
+
+    added = await service.add_question(
+        alice.id,
+        test.id,
+        question_type=QuestionType.open,
+        text="Теперь можно",
+        reference_answer="Эталон",
+    )
+    assert added.order_index == 2

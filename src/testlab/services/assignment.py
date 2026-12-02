@@ -22,6 +22,7 @@ class StudentAssignment:
 
     assignment: Assignment
     result: Result | None
+    max_score: float
 
 
 class AssignmentService:
@@ -31,9 +32,8 @@ class AssignmentService:
         self.uow = uow
 
     async def assign(self, teacher_id: str, test_id: str, student_ids: list[str]) -> list[Assignment]:
+        """Назначение и есть переход в assigned: содержимое теста с этого момента неизменяемо."""
         test = await self._require_test(teacher_id, test_id)
-        if test.status is not TestStatus.published:
-            raise ConflictError("Назначить можно только опубликованный тест")
 
         unique_ids = list(dict.fromkeys(student_ids))
         students = await self.uow.users.list_by_ids(unique_ids)
@@ -46,6 +46,7 @@ class AssignmentService:
         ]
         try:
             await self.uow.assignments.create_batch(assignments)
+            test.status = TestStatus.assigned
             await self.uow.commit()
         except Exception as error:
             await self.uow.rollback()
@@ -53,7 +54,7 @@ class AssignmentService:
         return assignments
 
     async def list_for_test(self, teacher_id: str, test_id: str) -> list[Assignment]:
-        """Список доступен в любом статусе теста: архив не стирает историю выдачи."""
+        """Список доступен в любом статусе: история выдачи важнее состояния теста."""
         await self._require_test(teacher_id, test_id)
         return await self.uow.assignments.list_by_test(test_id)
 
@@ -61,7 +62,10 @@ class AssignmentService:
         """Назначения вместе с попытками: попытки читаются одним запросом на пачку."""
         assignments = await self.uow.assignments.list_by_student(student_id)
         results = await self.uow.results.list_by_assignment_ids([item.id for item in assignments])
-        return [StudentAssignment(item, results.get(item.id)) for item in assignments]
+        return [
+            StudentAssignment(item, results.get(item.id), self._max_score(item))
+            for item in assignments
+        ]
 
     async def cancel(self, teacher_id: str, assignment_id: str) -> None:
         assignment = await self.uow.assignments.get_with_owner(assignment_id, teacher_id)
@@ -70,8 +74,13 @@ class AssignmentService:
         result = await self.uow.results.get_by_assignment(assignment.id)
         if result is not None and result.status is not ResultStatus.in_progress:
             raise ConflictError(SUBMITTED_ATTEMPT_MESSAGE)
+
+        test = assignment.test
         try:
             await self.uow.assignments.delete(assignment)
+            if not await self.uow.assignments.has_for_test(test.id):
+                # Назначений не осталось: тест снова черновик и снова редактируется.
+                test.status = TestStatus.draft
             await self.uow.commit()
         except Exception as error:
             await self.uow.rollback()
@@ -82,6 +91,11 @@ class AssignmentService:
         if test is None:
             raise NotFoundError("Тест не найден")
         return test
+
+    @staticmethod
+    def _max_score(assignment: Assignment) -> float:
+        """Сумма баллов теста: вопросы уже загружены вместе с назначением."""
+        return sum((question.points for question in assignment.test.questions), 0.0)
 
     @staticmethod
     def _require_students(unique_ids: list[str], students: list[User]) -> None:
