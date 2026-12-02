@@ -1,6 +1,6 @@
 import { request } from "./http";
 import type {
-  AnswerGradeRequest,
+  GradeRequest,
   ResultListOut,
   ResultReviewOut,
   ResultStatus,
@@ -42,17 +42,13 @@ export function getReview(resultId: string): Promise<ResultReviewOut> {
   return request<ResultReviewOut>(`/results/${resultId}/answers`);
 }
 
-export function gradeAnswer(answerId: string, body: AnswerGradeRequest): Promise<TeacherAnswerOut> {
-  return request<TeacherAnswerOut>(`/answers/${answerId}`, {
-    method: "PATCH",
-    body: JSON.stringify(body),
-  });
-}
-
 export function recheckAnswer(answerId: string): Promise<TeacherAnswerOut> {
   return request<TeacherAnswerOut>(`/answers/${answerId}/llm-check`, { method: "POST" });
 }
 
-export function gradeAttempt(resultId: string): Promise<TeacherResultOut> {
-  return request<TeacherResultOut>(`/results/${resultId}/grade`, { method: "POST" });
+export function gradeAttempt(resultId: string, body: GradeRequest): Promise<TeacherResultOut> {
+  return request<TeacherResultOut>(`/results/${resultId}/grade`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }

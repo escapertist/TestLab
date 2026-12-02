@@ -51,6 +51,16 @@ CREATE TABLE tests (
 CREATE INDEX ix_tests_material_id ON tests (material_id);
 CREATE INDEX ix_tests_teacher_id  ON tests (teacher_id);
 
+-- Переход на статусы draft/assigned для уже существующей БД:
+-- значения published/archived больше не входят в TestStatus, и строки с ними
+-- не читаются (SQLAlchemy падает с LookupError → 500 на GET /tests).
+-- Статус назначается по факту выдачи: у теста есть назначения → assigned.
+UPDATE tests
+SET status = CASE
+    WHEN EXISTS (SELECT 1 FROM assignments a WHERE a.test_id = tests.id) THEN 'assigned'
+    ELSE 'draft'
+END;
+
 -- =========================================================
 -- questions
 -- =========================================================

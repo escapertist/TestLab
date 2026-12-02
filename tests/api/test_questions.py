@@ -290,10 +290,14 @@ async def test_cascade_deletes_test_and_frees_material(client, teacher):
     assert material.json()["test"] is None
 
 
-async def test_rejects_edit_of_published_test(client, teacher):
+async def test_rejects_edit_of_assigned_test(client, teacher, student):
     test = await make_test(client, teacher)
-    published = await client.post(f"/tests/{test['id']}/publish", headers=teacher["headers"])
-    assert published.status_code == 200
+    assigned = await client.post(
+        f"/tests/{test['id']}/assignments",
+        json={"student_ids": [student["id"]]},
+        headers=teacher["headers"],
+    )
+    assert assigned.status_code == 201
     question_id = test["questions"][0]["id"]
 
     patched = await client.patch(f"/questions/{question_id}", json={"text": "Поздно"}, headers=teacher["headers"])

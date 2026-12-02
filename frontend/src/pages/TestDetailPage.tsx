@@ -4,27 +4,13 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { ApiError } from "../api/http";
 import { deleteQuestion, MAX_QUESTIONS } from "../api/questions";
-import { archiveTest, deleteTest, getTest, publishTest, renameTest, restoreTest } from "../api/tests";
+import { deleteTest, getTest, renameTest } from "../api/tests";
 import type { QuestionOut, TestOut } from "../api/types";
 import { QuestionDialog } from "../components/QuestionDialog";
 import { TestCard } from "../components/TestCard";
 import { Alert, Button, Card, ConfirmDialog, Field, Input } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
 import { formatDateTime } from "../utils/format";
-
-type StatusAction = "publish" | "archive" | "restore";
-
-const ACTION_LABELS: Record<StatusAction, string> = {
-  publish: "Опубликовать",
-  archive: "В архив",
-  restore: "Восстановить",
-};
-
-const ACTION_PENDING_LABELS: Record<StatusAction, string> = {
-  publish: "Публикуем…",
-  archive: "Архивируем…",
-  restore: "Восстанавливаем…",
-};
 
 export function TestDetailPage() {
   const { testId = "" } = useParams();
@@ -50,24 +36,6 @@ export function TestDetailPage() {
     queryClient.invalidateQueries({ queryKey: ["tests"] });
     queryClient.invalidateQueries({ queryKey: ["material", updated.material_id] });
   };
-
-  const statusMutation = useMutation({
-    mutationFn: (action: StatusAction) => {
-      if (action === "publish") {
-        return publishTest(testId);
-      }
-      if (action === "archive") {
-        return archiveTest(testId);
-      }
-      return restoreTest(testId);
-    },
-    onSuccess: applyTest,
-    onError: (mutationError) => {
-      if (mutationError instanceof ApiError && mutationError.status === 409) {
-        queryClient.invalidateQueries({ queryKey: ["test", testId] });
-      }
-    },
-  });
 
   const renameMutation = useMutation({
     mutationFn: (nextTitle: string) => renameTest(testId, nextTitle),
@@ -125,7 +93,6 @@ export function TestDetailPage() {
     },
   });
 
-  const statusError = useApiError(statusMutation.error);
   const renameError = useApiError(renameMutation.error);
   const deleteError = useApiError(deleteMutation.error);
   const deleteQuestionError = useApiError(deleteQuestionMutation.error);
@@ -211,46 +178,26 @@ export function TestDetailPage() {
               Переименовать
             </Button>
           )}
-          {isDraft && (
-            <Button onClick={() => statusMutation.mutate("publish")} disabled={statusMutation.isPending}>
-              {statusMutation.isPending && statusMutation.variables === "publish"
-                ? ACTION_PENDING_LABELS.publish
-                : ACTION_LABELS.publish}
-            </Button>
-          )}
-          {test.status === "published" && (
-            <Button onClick={() => statusMutation.mutate("archive")} disabled={statusMutation.isPending}>
-              {statusMutation.isPending && statusMutation.variables === "archive"
-                ? ACTION_PENDING_LABELS.archive
-                : ACTION_LABELS.archive}
-            </Button>
-          )}
-          {test.status === "archived" && (
-            <Button onClick={() => statusMutation.mutate("restore")} disabled={statusMutation.isPending}>
-              {statusMutation.isPending && statusMutation.variables === "restore"
-                ? ACTION_PENDING_LABELS.restore
-                : ACTION_LABELS.restore}
-            </Button>
-          )}
           <Link
             to={`/tests/${test.id}/assignments`}
             className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
           >
-            Назначения
+            {isDraft ? "Назначить" : "Назначения"}
           </Link>
-          <Link
-            to={`/grading?test_id=${test.id}`}
-            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            Проверить работы
-          </Link>
+          {!isDraft && (
+            <Link
+              to={`/grading?test_id=${test.id}`}
+              className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              Проверить работы
+            </Link>
+          )}
           <Button variant="danger" onClick={() => setDeleteOpen(true)}>
             Удалить
           </Button>
         </div>
       </div>
 
-      {statusMutation.isError && <Alert title={statusError.title}>{statusError.message}</Alert>}
       {deleteMutation.isError && <Alert title={deleteError.title}>{deleteError.message}</Alert>}
 
       {draftTitle !== null && isDraft && (

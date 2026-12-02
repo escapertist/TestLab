@@ -1,10 +1,10 @@
-"""Эндпоинты /tests: список, карточка, изменение, публикация, архив, удаление."""
+"""Эндпоинты /tests: список, карточка, изменение, назначение и удаление."""
 
 from uuid import uuid4
 
 import pytest
 
-from tests.helpers import create_test, upload_material
+from tests.helpers import assign_test, create_test, upload_material
 
 
 @pytest.fixture(autouse=True)
@@ -27,22 +27,10 @@ async def make_test(client, teacher, material_id: str | None = None, **fields) -
     return response.json()
 
 
-async def publish(client, teacher, test_id: str):
-    return await client.post(f"/tests/{test_id}/publish", headers=teacher["headers"])
-
-
-async def archive(client, teacher, test_id: str):
-    return await client.post(f"/tests/{test_id}/archive", headers=teacher["headers"])
-
-
-async def restore(client, teacher, test_id: str):
-    return await client.post(f"/tests/{test_id}/restore", headers=teacher["headers"])
-
-
-async def make_archived(client, teacher, material_id: str | None = None) -> dict:
+async def make_assigned(client, teacher, student, material_id: str | None = None) -> dict:
     test = await make_test(client, teacher, material_id)
-    assert (await publish(client, teacher, test["id"])).status_code == 200
-    assert (await archive(client, teacher, test["id"])).status_code == 200
+    response = await assign_test(client, teacher["headers"], test["id"], [student["id"]])
+    assert response.status_code == 201, response.text
     return test
 
 
@@ -116,24 +104,22 @@ async def test_list_filters_by_material(client, teacher):
     assert body["items"][0]["id"] == second_test["id"]
 
 
-async def test_list_filters_by_status(client, teacher):
+async def test_list_filters_by_status(client, teacher, student):
     draft = await make_test(client, teacher)
-    published = await make_test(client, teacher)
-    assert (await publish(client, teacher, published["id"])).status_code == 200
+    assigned = await make_assigned(client, teacher, student)
 
-    response = await client.get("/tests?status=published", headers=teacher["headers"])
+    response = await client.get("/tests?status=assigned", headers=teacher["headers"])
 
     body = response.json()
     assert body["total"] == 1
-    assert body["items"][0]["id"] == published["id"]
+    assert body["items"][0]["id"] == assigned["id"]
     assert body["items"][0]["id"] != draft["id"]
 
 
-async def test_list_combines_filters(client, teacher):
+async def test_list_combines_filters(client, teacher, student):
     material_id = await make_material(client, teacher)
     draft = await make_test(client, teacher, material_id)
-    published = await make_test(client, teacher, material_id)
-    assert (await publish(client, teacher, published["id"])).status_code == 200
+    assigned = await make_assigned(client, teacher, student, material_id)
 
     response = await client.get(
         f"/tests?material_id={material_id}&status=draft", headers=teacher["headers"]
@@ -142,9 +128,13 @@ async def test_list_combines_filters(client, teacher):
     body = response.json()
     assert body["total"] == 1
     assert body["items"][0]["id"] == draft["id"]
+    assert draft["id"] != assigned["id"]
 
 
-@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1", "status=unknown", "material_id=not-a-uuid"])
+@pytest.mark.parametrize(
+    "query",
+    ["limit=0", "limit=101", "offset=-1", "status=unknown", "status=published", "material_id=not-a-uuid"],
+)
 async def test_list_rejects_invalid_query(client, teacher, query):
     response = await client.get(f"/tests?{query}", headers=teacher["headers"])
 
@@ -207,27 +197,19 @@ async def test_patch_title_of_draft(client, teacher):
     assert response.json()["status"] == "draft"
 
 
-async def test_patch_title_of_published_conflicts(client, teacher):
+async def test_patch_title_of_assigned_conflicts(client, teacher, student):
     test = await make_test(client, teacher, title="Исходное")
-    assert (await publish(client, teacher, test["id"])).status_code == 200
+    assigned = await assign_test(client, teacher["headers"], test["id"], [student["id"]])
+    assert assigned.status_code == 201, assigned.text
 
     response = await client.patch(
         f"/tests/{test['id']}", json={"title": "Другое"}, headers=teacher["headers"]
     )
 
     assert response.status_code == 409
+    assert "назначен" in response.json()["detail"]
     detail = await client.get(f"/tests/{test['id']}", headers=teacher["headers"])
     assert detail.json()["title"] == "Исходное"
-
-
-async def test_patch_title_of_archived_conflicts(client, teacher):
-    test = await make_archived(client, teacher)
-
-    response = await client.patch(
-        f"/tests/{test['id']}", json={"title": "Другое"}, headers=teacher["headers"]
-    )
-
-    assert response.status_code == 409
 
 
 @pytest.mark.parametrize("body", [{"generation_params": {}}, {"title": ""}, {"title": "x" * 256}, {}])
@@ -239,119 +221,47 @@ async def test_patch_rejects_invalid_body(client, teacher, body):
     assert response.status_code == 422
 
 
-async def test_publish_draft(client, teacher):
+@pytest.mark.parametrize("path", ["publish", "archive", "restore"])
+async def test_removed_lifecycle_routes_are_gone(client, teacher, path):
     test = await make_test(client, teacher)
 
-    response = await publish(client, teacher, test["id"])
+    response = await client.post(f"/tests/{test['id']}/{path}", headers=teacher["headers"])
 
-    assert response.status_code == 200
-    assert response.json()["status"] == "published"
-
-
-async def test_publish_twice_conflicts(client, teacher):
-    test = await make_test(client, teacher)
-    assert (await publish(client, teacher, test["id"])).status_code == 200
-
-    response = await publish(client, teacher, test["id"])
-
-    assert response.status_code == 409
+    assert response.status_code == 404
 
 
-async def test_archive_published(client, teacher):
-    test = await make_test(client, teacher)
-    assert (await publish(client, teacher, test["id"])).status_code == 200
-
-    response = await archive(client, teacher, test["id"])
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "archived"
-    assert len(response.json()["questions"]) == 7
-
-
-async def test_archive_draft_conflicts(client, teacher):
+async def test_assignment_moves_test_to_assigned(client, teacher, student):
     test = await make_test(client, teacher)
 
-    response = await archive(client, teacher, test["id"])
+    assigned = await assign_test(client, teacher["headers"], test["id"], [student["id"]])
 
-    assert response.status_code == 409
-
-
-async def test_restore_returns_draft_and_publishes_again(client, teacher):
-    test = await make_archived(client, teacher)
-    before = (await client.get(f"/tests/{test['id']}", headers=teacher["headers"])).json()
-
-    response = await restore(client, teacher, test["id"])
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["status"] == "draft"
-    assert [question["id"] for question in body["questions"]] == [question["id"] for question in before["questions"]]
-    assert (await publish(client, teacher, test["id"])).status_code == 200
+    assert assigned.status_code == 201
+    card = await client.get(f"/tests/{test['id']}", headers=teacher["headers"])
+    assert card.json()["status"] == "assigned"
 
 
-async def test_restore_draft_conflicts(client, teacher):
-    test = await make_test(client, teacher)
+async def test_cancelling_last_assignment_returns_draft(client, teacher, student):
+    test = await make_assigned(client, teacher, student)
+    listing = await client.get(f"/tests/{test['id']}/assignments", headers=teacher["headers"])
+    assignment_id = listing.json()["items"][0]["id"]
 
-    response = await restore(client, teacher, test["id"])
-
-    assert response.status_code == 409
-
-
-async def test_restore_published_conflicts(client, teacher):
-    test = await make_test(client, teacher)
-    assert (await publish(client, teacher, test["id"])).status_code == 200
-
-    response = await restore(client, teacher, test["id"])
-
-    assert response.status_code == 409
-
-
-async def test_restore_assigned_test_conflicts(client, teacher, student):
-    test = await make_test(client, teacher)
-    assert (await publish(client, teacher, test["id"])).status_code == 200
-    assigned = await client.post(
-        f"/tests/{test['id']}/assignments",
-        json={"student_ids": [student["id"]]},
-        headers=teacher["headers"],
+    cancelled = await client.delete(f"/assignments/{assignment_id}", headers=teacher["headers"])
+    renamed = await client.patch(
+        f"/tests/{test['id']}", json={"title": "После отмены"}, headers=teacher["headers"]
     )
-    assert assigned.status_code == 201, assigned.text
-    assert (await archive(client, teacher, test["id"])).status_code == 200
 
-    response = await restore(client, teacher, test["id"])
-
-    assert response.status_code == 409
-    assert "назначен" in response.json()["detail"]
-    card = (await client.get(f"/tests/{test['id']}", headers=teacher["headers"])).json()
-    assert card["status"] == "archived"
+    assert cancelled.status_code == 204
+    assert renamed.status_code == 200
+    assert renamed.json()["status"] == "draft"
+    assert renamed.json()["title"] == "После отмены"
 
 
-async def test_restore_after_cancelling_assignments(client, teacher, student):
-    test = await make_test(client, teacher)
-    assert (await publish(client, teacher, test["id"])).status_code == 200
-    assigned = await client.post(
-        f"/tests/{test['id']}/assignments",
-        json={"student_ids": [student["id"]]},
-        headers=teacher["headers"],
-    )
-    assignment_id = assigned.json()["items"][0]["id"]
-    assert (await archive(client, teacher, test["id"])).status_code == 200
-    assert (await client.delete(f"/assignments/{assignment_id}", headers=teacher["headers"])).status_code == 204
-
-    response = await restore(client, teacher, test["id"])
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "draft"
-
-
-@pytest.mark.parametrize("make", ["draft", "published", "archived"])
-async def test_delete_in_any_status(client, teacher, make):
+@pytest.mark.parametrize("make", ["draft", "assigned"])
+async def test_delete_in_any_status(client, teacher, student, make):
     if make == "draft":
         test = await make_test(client, teacher)
-    elif make == "published":
-        test = await make_test(client, teacher)
-        assert (await publish(client, teacher, test["id"])).status_code == 200
     else:
-        test = await make_archived(client, teacher)
+        test = await make_assigned(client, teacher, student)
 
     response = await client.delete(f"/tests/{test['id']}", headers=teacher["headers"])
 
@@ -410,12 +320,15 @@ async def test_actions_forbidden_for_student(client, teacher, student):
     test = await make_test(client, teacher)
 
     assert (await client.get(f"/tests/{test['id']}", headers=student["headers"])).status_code == 403
-    assert (await publish(client, student, test["id"])).status_code == 403
+    assigned = await assign_test(client, student["headers"], test["id"], [student["id"]])
+    assert assigned.status_code == 403
     assert (await client.delete(f"/tests/{test['id']}", headers=student["headers"])).status_code == 403
 
 
-async def test_actions_require_token(client, teacher):
+async def test_actions_require_token(client, teacher, student):
     test = await make_test(client, teacher)
 
     assert (await client.get(f"/tests/{test['id']}")).status_code == 401
-    assert (await client.post(f"/tests/{test['id']}/publish")).status_code == 401
+    assert (
+        await client.post(f"/tests/{test['id']}/assignments", json={"student_ids": [student["id"]]})
+    ).status_code == 401

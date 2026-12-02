@@ -2,13 +2,13 @@ import { waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { assignmentItem, secondAssignmentItem, teacherUser, testExample } from "../test/fixtures";
+import { assignmentItem, secondAssignmentItem, studentList, teacherUser, testExample } from "../test/fixtures";
 import { mockApi } from "../test/mockApi";
 import { renderApp, seedUser } from "../test/renderApp";
 
 const testPath = `/api/tests/${testExample.id}`;
 const assignmentsPath = `/api/tests/${testExample.id}/assignments`;
-const publishedTest = { ...testExample, status: "published" as const };
+const assignedTest = { ...testExample, status: "assigned" as const };
 const draftTest = { ...testExample, status: "draft" as const };
 
 describe("страница назначений теста", () => {
@@ -17,7 +17,7 @@ describe("страница назначений теста", () => {
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
         [`GET ${assignmentsPath}`]: { body: { items: [assignmentItem], total: 1 } },
       },
     });
@@ -29,7 +29,7 @@ describe("страница назначений теста", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Петров Иван")).toBeInTheDocument();
     expect(screen.getByText(/petrov · выдан/)).toBeInTheDocument();
-    expect(screen.getByText("опубликован")).toBeInTheDocument();
+    expect(screen.getByText("назначен")).toBeInTheDocument();
     expect(screen.getByText("выдано студентов: 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Назначить" })).toBeEnabled();
   });
@@ -39,7 +39,7 @@ describe("страница назначений теста", () => {
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
         [`GET ${assignmentsPath}`]: { body: { items: [], total: 0 } },
       },
     });
@@ -80,21 +80,24 @@ describe("страница назначений теста", () => {
     expect(await screen.findByRole("heading", { name: "Недостаточно прав" })).toBeInTheDocument();
   });
 
-  it("не даёт назначить черновик, но показывает выданных", async () => {
+  it("даёт назначить черновик", async () => {
+    const user = userEvent.setup();
     seedUser();
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
         [`GET ${testPath}`]: { body: draftTest },
-        [`GET ${assignmentsPath}`]: { body: { items: [assignmentItem], total: 1 } },
+        [`GET ${assignmentsPath}`]: { body: { items: [], total: 0 } },
+        "GET /api/users": { body: studentList },
       },
     });
 
     const screen = renderApp([`/tests/${testExample.id}/assignments`]);
 
-    expect(await screen.findByText("Петров Иван")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Назначить" })).toBeDisabled();
-    expect(screen.getByText(/Назначить можно только опубликованный тест/)).toBeInTheDocument();
+    expect(await screen.findByText("Тест ещё никому не назначен")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Назначить" })[0]);
+
+    expect(await screen.findByRole("dialog", { name: "Назначение теста" })).toBeInTheDocument();
   });
 
   it("отменяет назначение после подтверждения", async () => {
@@ -104,7 +107,7 @@ describe("страница назначений теста", () => {
     const calls = mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
         [`GET ${assignmentsPath}`]: () => ({ body: { items, total: items.length } }),
         [`DELETE /api/assignments/${assignmentItem.id}`]: () => {
           items = [secondAssignmentItem];
@@ -134,7 +137,7 @@ describe("страница назначений теста", () => {
     const calls = mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
         [`GET ${assignmentsPath}`]: { body: { items: [assignmentItem], total: 1 } },
       },
     });
@@ -156,7 +159,7 @@ describe("страница назначений теста", () => {
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
         [`GET ${assignmentsPath}`]: { body: { items: [assignmentItem], total: 1 } },
         [`DELETE /api/assignments/${assignmentItem.id}`]: {
           status: 404,

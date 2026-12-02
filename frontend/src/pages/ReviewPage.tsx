@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
-import { getReview, gradeAnswer, gradeAttempt, recheckAnswer } from "../api/grading";
+import { getReview, gradeAttempt, recheckAnswer } from "../api/grading";
 import { ApiError } from "../api/http";
-import type { AnswerGradeRequest, TeacherAnswerOut } from "../api/types";
+import type { GradeRequest, OpenAnswerGrade, ResultReviewItemOut, TeacherAnswerOut } from "../api/types";
 import { ResultStatusBadge } from "../components/ResultStatusBadge";
 import { Alert, Button, Card, Field, Input, Textarea } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
@@ -43,19 +43,21 @@ function draftFor(answer: TeacherAnswerOut, drafts: Record<string, AnswerDraft>)
   );
 }
 
-function gradeBody(draft: AnswerDraft, points: number): AnswerGradeRequest | null {
+/** Оценка открытого ответа для тела запроса: `null`, если балл пуст или вне диапазона. */
+function gradeOf(draft: AnswerDraft, points: number): { score: number; comment: string | null } | null {
   const score = parseScore(draft.score);
   if (score === null || score < 0 || score > points) {
     return null;
   }
   const comment = draft.comment.trim();
-  return { teacher_score: score, teacher_comment: comment ? comment : null };
+  return { score, comment: comment ? comment : null };
 }
 
 export function ReviewPage() {
   const { resultId = "" } = useParams();
   const queryClient = useQueryClient();
   const [drafts, setDrafts] = useState<Record<string, AnswerDraft>>({});
+  const [localError, setLocalError] = useState<string | null>(null);
 
   const reviewQuery = useQuery({
     queryKey: ["review", resultId],
@@ -63,27 +65,11 @@ export function ReviewPage() {
     enabled: Boolean(resultId),
   });
 
-  const gradeAnswerMutation = useMutation({
-    mutationFn: ({ answerId, body }: { answerId: string; body: AnswerGradeRequest }) =>
-      gradeAnswer(answerId, body),
-    onSuccess: (_saved, { answerId }) => {
-      setDrafts((previous) => {
-        const next = { ...previous };
-        delete next[answerId];
-        return next;
-      });
-      void queryClient.invalidateQueries({ queryKey: ["review", resultId] });
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
-        void queryClient.invalidateQueries({ queryKey: ["review", resultId] });
-      }
-    },
-  });
-
   const gradeMutation = useMutation({
-    mutationFn: () => gradeAttempt(resultId),
+    mutationFn: (body: GradeRequest) => gradeAttempt(resultId, body),
     onSuccess: () => {
+      setLocalError(null);
+      setDrafts({});
       void queryClient.invalidateQueries({ queryKey: ["review", resultId] });
       void queryClient.invalidateQueries({ queryKey: ["results"] });
     },
@@ -102,7 +88,6 @@ export function ReviewPage() {
   });
 
   const queryError = useApiError(reviewQuery.error);
-  const answerError = useApiError(gradeAnswerMutation.error);
   const gradeError = useApiError(gradeMutation.error);
   const recheckError = useApiError(recheckMutation.error);
 
@@ -155,10 +140,47 @@ export function ReviewPage() {
   }
 
   const editable = review.status === "auto_checked";
-  const unscoredCount = review.items.filter(
-    (item) => item.question.type === "open" && item.answer !== null && item.answer.teacher_score === null,
-  ).length;
   const finalScore = review.final_score ?? gradeMutation.data?.final_score ?? null;
+
+  /** Неоценённые и невалидные считаются по черновику формы: сохранённых баллов до итога нет. */
+  const openAnswers = review.items.filter(
+    (item): item is ResultReviewItemOut & { answer: TeacherAnswerOut } =>
+      item.question.type === "open" && item.answer !== null,
+  );
+  const missingScore = openAnswers.filter(
+    (item) => parseScore(draftFor(item.answer, drafts).score) === null,
+  );
+  const invalidScore = openAnswers.filter((item) => {
+    const draft = draftFor(item.answer, drafts);
+    const score = parseScore(draft.score);
+    return score !== null && (score < 0 || score > item.question.points);
+  });
+  const missingIds = new Set(missingScore.map((item) => item.answer.id));
+
+  const handleSave = () => {
+    if (missingScore.length > 0) {
+      setLocalError(`Поставьте балл каждому открытому ответу: осталось ${missingScore.length}.`);
+      return;
+    }
+    if (invalidScore.length > 0) {
+      setLocalError("Проверьте баллы: значение должно быть от 0 до баллов вопроса.");
+      return;
+    }
+    const answers: OpenAnswerGrade[] = [];
+    for (const item of openAnswers) {
+      const grade = gradeOf(draftFor(item.answer, drafts), item.question.points);
+      if (grade === null) {
+        continue;
+      }
+      answers.push({
+        answer_id: item.answer.id,
+        teacher_score: grade.score,
+        teacher_comment: grade.comment,
+      });
+    }
+    setLocalError(null);
+    gradeMutation.mutate({ answers });
+  };
 
   return (
     <div className="space-y-4">
@@ -193,6 +215,12 @@ export function ReviewPage() {
         </Alert>
       )}
 
+      {localError && (
+        <Alert variant="warning" title="Не все баллы выставлены">
+          {localError}
+        </Alert>
+      )}
+
       <ol aria-label="Вопросы работы" className="space-y-3">
         {review.items.map((item, index) => {
           const question = item.question;
@@ -203,16 +231,13 @@ export function ReviewPage() {
           const scoreInvalid =
             draft.score.trim() !== "" &&
             (parsedScore === null || parsedScore < 0 || parsedScore > points);
-          const canSave = answer !== null && gradeBody(draft, points) !== null;
-          const pending =
-            gradeAnswerMutation.isPending && gradeAnswerMutation.variables?.answerId === answer?.id;
-          const failed = gradeAnswerMutation.isError && gradeAnswerMutation.variables?.answerId === answer?.id;
+          const highlight = editable && answer !== null && missingIds.has(answer.id);
           const recheckPending = recheckMutation.isPending && recheckMutation.variables === answer?.id;
           const recheckFailed = recheckMutation.isError && recheckMutation.variables === answer?.id;
 
           return (
             <li key={question.id}>
-              <Card>
+              <Card className={highlight ? "ring-2 ring-amber-300" : undefined}>
                 <p className="text-xs text-slate-500">
                   Вопрос {index + 1} · {question.type === "closed" ? "закрытый" : "открытый"} · баллов:{" "}
                   {points}
@@ -322,12 +347,13 @@ export function ReviewPage() {
                             max={points}
                             step="0.5"
                             value={draft.score}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              setLocalError(null);
                               setDrafts((previous) => ({
                                 ...previous,
                                 [answer.id]: { ...draft, score: event.target.value },
-                              }))
-                            }
+                              }));
+                            }}
                           />
                         </Field>
                         <Field label="Комментарий" htmlFor={`comment-${answer.id}`}>
@@ -343,27 +369,8 @@ export function ReviewPage() {
                             }
                           />
                         </Field>
-                        {failed && (
-                          <p role="alert" className="text-xs text-red-600">
-                            {answerError.message}
-                          </p>
-                        )}
-                        <Button
-                          onClick={() => {
-                            const body = gradeBody(draft, points);
-                            if (body) {
-                              gradeAnswerMutation.mutate({ answerId: answer.id, body });
-                            }
-                          }}
-                          disabled={pending || !canSave}
-                        >
-                          {pending ? "Сохраняем…" : "Сохранить оценку"}
-                        </Button>
-                        {answer.teacher_score !== null && !drafts[answer.id] && (
-                          <p className="text-xs text-emerald-700">
-                            Сохранено: {answer.teacher_score}
-                            {answer.teacher_comment && ` · комментарий: ${answer.teacher_comment}`}
-                          </p>
+                        {highlight && (
+                          <p className="text-xs text-amber-700">Балл не выставлен</p>
                         )}
                       </div>
                     ) : (
@@ -391,16 +398,13 @@ export function ReviewPage() {
             <div>
               <h2 className="font-semibold text-slate-900">Итог работы</h2>
               <p className="text-sm text-slate-500">
-                {unscoredCount > 0
-                  ? `Осталось оценить открытых ответов: ${unscoredCount}`
+                {missingScore.length > 0
+                  ? `Осталось оценить открытых ответов: ${missingScore.length}`
                   : `Итог сложится из автооценки ${scoreText(review.auto_score)} и оценок открытых ответов`}
               </p>
             </div>
-            <Button
-              onClick={() => gradeMutation.mutate()}
-              disabled={unscoredCount > 0 || gradeMutation.isPending}
-            >
-              {gradeMutation.isPending ? "Выставляем…" : "Выставить итог"}
+            <Button onClick={handleSave} disabled={gradeMutation.isPending}>
+              {gradeMutation.isPending ? "Сохраняем…" : "Сохранить итог"}
             </Button>
           </div>
         </Card>
@@ -410,7 +414,7 @@ export function ReviewPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <p className="text-sm text-slate-500">
-          Следующая работа открывается из списка — оценки сохраняются сразу.
+          Оценки и итог сохраняются одной кнопкой — после этого работа только для чтения.
         </p>
         <Link
           to="/grading"

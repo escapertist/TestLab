@@ -13,10 +13,12 @@ from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
 from testlab.services.grading import (
     CLOSED_ANSWER_MESSAGE,
+    FOREIGN_ANSWER_MESSAGE,
     GRADED_ATTEMPT_MESSAGE,
     NOT_ALL_SCORED_MESSAGE,
     NOT_SUBMITTED_MESSAGE,
     SCORE_RANGE_MESSAGE,
+    AnswerGrade,
     GradingService,
 )
 from tests.helpers import FakeChecker
@@ -64,7 +66,7 @@ async def seed(
             teacher_id=teacher.id,
             material_id=material.id,
             title="Тест",
-            status=TestStatus.published,
+            status=TestStatus.assigned,
         ),
         questions
         if questions is not None
@@ -143,95 +145,93 @@ async def test_review_foreign_attempt_is_not_found(session):
         await service.review(other_teacher.id, result.id)
 
 
-async def test_grade_answer_saves_open_score(session):
-    uow, service, teacher, _, _, result, test = await seed(session)
-    await submit_attempt(uow, result, test)
-    answer = await uow.results.get_answer(result.id, test.questions[1].id)
-
-    graded = await service.grade_answer(
-        teacher.id, answer.id, teacher_score=2.5, teacher_comment="Не хватает примера"
-    )
-
-    assert graded.teacher_score == 2.5
-    assert graded.teacher_comment == "Не хватает примера"
-
-
-async def test_grade_answer_rejects_closed_answer(session):
-    uow, service, teacher, _, _, result, test = await seed(session)
-    await submit_attempt(uow, result, test)
-    answer = await uow.results.get_answer(result.id, test.questions[0].id)
-
-    with pytest.raises(AnswerValidationError, match=CLOSED_ANSWER_MESSAGE):
-        await service.grade_answer(teacher.id, answer.id, teacher_score=1.0, teacher_comment=None)
-
-
-@pytest.mark.parametrize("score", [-0.5, 3.5])
-async def test_grade_answer_rejects_score_out_of_range(session, score):
-    uow, service, teacher, _, _, result, test = await seed(session)
-    await submit_attempt(uow, result, test)
-    answer = await uow.results.get_answer(result.id, test.questions[1].id)
-
-    with pytest.raises(AnswerValidationError, match=SCORE_RANGE_MESSAGE):
-        await service.grade_answer(teacher.id, answer.id, teacher_score=score, teacher_comment=None)
-
-
-async def test_grade_answer_rejects_not_submitted_attempt(session):
-    uow, service, teacher, _, _, result, test = await seed(session)
-    await uow.results.create_answer(
-        Answer(result_id=result.id, question_id=test.questions[1].id, answer_text="Ответ")
-    )
-    await uow.commit()
-    answer = await uow.results.get_answer(result.id, test.questions[1].id)
-
-    with pytest.raises(ConflictError, match=NOT_SUBMITTED_MESSAGE):
-        await service.grade_answer(teacher.id, answer.id, teacher_score=1.0, teacher_comment=None)
-
-
-async def test_grade_answer_rejects_graded_attempt(session):
-    uow, service, teacher, _, _, result, test = await seed(session)
-    await submit_attempt(uow, result, test)
-    result.status = ResultStatus.graded
-    await uow.commit()
-    answer = await uow.results.get_answer(result.id, test.questions[1].id)
-
-    with pytest.raises(ConflictError, match=GRADED_ATTEMPT_MESSAGE):
-        await service.grade_answer(teacher.id, answer.id, teacher_score=1.0, teacher_comment=None)
-
-
-async def test_grade_answer_foreign_is_not_found(session):
-    uow, service, _, other_teacher, _, result, test = await seed(session)
-    await submit_attempt(uow, result, test)
-    answer = await uow.results.get_answer(result.id, test.questions[1].id)
-
-    with pytest.raises(NotFoundError, match="Ответ не найден"):
-        await service.grade_answer(other_teacher.id, answer.id, teacher_score=1.0, teacher_comment=None)
-
-
-async def test_grade_sums_auto_and_open_scores(session):
+async def test_grade_saves_open_scores_and_sums_total(session):
     uow, service, teacher, _, _, result, test = await seed(session)
     await submit_attempt(uow, result, test)
     first = await uow.results.get_answer(result.id, test.questions[1].id)
     second = await uow.results.get_answer(result.id, test.questions[2].id)
-    await service.grade_answer(teacher.id, first.id, teacher_score=1.5, teacher_comment=None)
-    await service.grade_answer(teacher.id, second.id, teacher_score=0.5, teacher_comment=None)
 
-    graded = await service.grade(teacher.id, result.id)
+    graded = await service.grade(
+        teacher.id,
+        result.id,
+        [
+            AnswerGrade(first.id, 1.5, "Не хватает примера"),
+            AnswerGrade(second.id, 0.5, None),
+        ],
+    )
 
     assert graded.status is ResultStatus.graded
     assert graded.final_score == 4.0
     assert graded.graded_by == teacher.id
     assert graded.graded_at is not None
+    assert first.teacher_score == 1.5
+    assert first.teacher_comment == "Не хватает примера"
+    assert second.teacher_score == 0.5
+
+
+async def test_grade_rejects_closed_answer(session):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+    closed = await uow.results.get_answer(result.id, test.questions[0].id)
+
+    with pytest.raises(AnswerValidationError, match=CLOSED_ANSWER_MESSAGE):
+        await service.grade(teacher.id, result.id, [AnswerGrade(closed.id, 1.0, None)])
+
+    assert closed.teacher_score is None
+    assert result.status is ResultStatus.auto_checked
+
+
+@pytest.mark.parametrize("score", [-0.5, 3.5])
+async def test_grade_rejects_score_out_of_range(session, score):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+    answer = await uow.results.get_answer(result.id, test.questions[1].id)
+
+    with pytest.raises(AnswerValidationError, match=SCORE_RANGE_MESSAGE):
+        await service.grade(teacher.id, result.id, [AnswerGrade(answer.id, score, None)])
+
+    assert answer.teacher_score is None
+    assert result.status is ResultStatus.auto_checked
+
+
+async def test_grade_is_atomic(session):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+    first = await uow.results.get_answer(result.id, test.questions[1].id)
+    second = await uow.results.get_answer(result.id, test.questions[2].id)
+
+    with pytest.raises(AnswerValidationError, match=SCORE_RANGE_MESSAGE):
+        await service.grade(
+            teacher.id,
+            result.id,
+            [AnswerGrade(first.id, 1.0, None), AnswerGrade(second.id, 99.0, None)],
+        )
+
+    assert first.teacher_score is None
+    assert second.teacher_score is None
+    assert result.status is ResultStatus.auto_checked
+    assert result.final_score is None
+
+
+async def test_grade_rejects_answer_of_another_attempt(session):
+    uow, service, teacher, _, _, result, test = await seed(session)
+    await submit_attempt(uow, result, test)
+
+    with pytest.raises(NotFoundError, match=FOREIGN_ANSWER_MESSAGE):
+        await service.grade(teacher.id, result.id, [AnswerGrade("missing", 1.0, None)])
+
+    assert result.status is ResultStatus.auto_checked
 
 
 async def test_grade_requires_all_open_answers_scored(session):
     uow, service, teacher, _, _, result, test = await seed(session)
     await submit_attempt(uow, result, test)
     first = await uow.results.get_answer(result.id, test.questions[1].id)
-    await service.grade_answer(teacher.id, first.id, teacher_score=1.0, teacher_comment=None)
 
     with pytest.raises(AnswerValidationError, match=NOT_ALL_SCORED_MESSAGE):
-        await service.grade(teacher.id, result.id)
+        await service.grade(teacher.id, result.id, [AnswerGrade(first.id, 1.0, None)])
 
+    assert first.teacher_score is None
     assert result.status is ResultStatus.auto_checked
     assert result.final_score is None
 
@@ -242,7 +242,7 @@ async def test_grade_counts_unanswered_open_question_as_zero(session):
     )
     await submit_attempt(uow, result, test, open_answers=False)
 
-    graded = await service.grade(teacher.id, result.id)
+    graded = await service.grade(teacher.id, result.id, [])
 
     assert graded.status is ResultStatus.graded
     assert graded.final_score == 2.0
@@ -252,7 +252,7 @@ async def test_grade_closed_only_test(session):
     uow, service, teacher, _, _, result, test = await seed(session, [closed_question(1, 2)])
     await submit_attempt(uow, result, test)
 
-    graded = await service.grade(teacher.id, result.id)
+    graded = await service.grade(teacher.id, result.id, [])
 
     assert graded.status is ResultStatus.graded
     assert graded.final_score == 2.0
@@ -262,23 +262,23 @@ async def test_grade_rejects_not_submitted_attempt(session):
     _, service, teacher, _, _, result, _ = await seed(session)
 
     with pytest.raises(ConflictError, match=NOT_SUBMITTED_MESSAGE):
-        await service.grade(teacher.id, result.id)
+        await service.grade(teacher.id, result.id, [])
 
 
 async def test_grade_rejects_repeated_grading(session):
     uow, service, teacher, _, _, result, test = await seed(session, [closed_question(1, 2)])
     await submit_attempt(uow, result, test)
-    await service.grade(teacher.id, result.id)
+    await service.grade(teacher.id, result.id, [])
 
     with pytest.raises(ConflictError, match=GRADED_ATTEMPT_MESSAGE):
-        await service.grade(teacher.id, result.id)
+        await service.grade(teacher.id, result.id, [])
 
 
 async def test_grade_foreign_attempt_is_not_found(session):
     _, service, _, other_teacher, _, result, _ = await seed(session)
 
     with pytest.raises(NotFoundError, match="Попытка не найдена"):
-        await service.grade(other_teacher.id, result.id)
+        await service.grade(other_teacher.id, result.id, [])
 
 
 async def test_recheck_saves_model_verdict(session):

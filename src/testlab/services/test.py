@@ -10,7 +10,7 @@ from testlab.models.enums import QuestionType, TestStatus
 from testlab.models.test import ClosedQuestionOption, Question, Test
 from testlab.repositories.uow import UnitOfWork
 
-ASSIGNED_TEST_MESSAGE = "Тест уже назначен студентам: вернуть его в черновик нельзя"
+ASSIGNED_TEST_MESSAGE = "Тест уже назначен студентам: его содержимое изменить нельзя"
 
 
 class TestService:
@@ -79,15 +79,6 @@ class TestService:
         await self._commit()
         return test
 
-    async def publish(self, teacher_id: str, test_id: str) -> Test:
-        return await self._change_status(teacher_id, test_id, TestStatus.published)
-
-    async def archive(self, teacher_id: str, test_id: str) -> Test:
-        return await self._change_status(teacher_id, test_id, TestStatus.archived)
-
-    async def restore(self, teacher_id: str, test_id: str) -> Test:
-        return await self._change_status(teacher_id, test_id, TestStatus.draft)
-
     async def delete_test(self, teacher_id: str, test_id: str) -> None:
         test = await self._require_test(teacher_id, test_id)
         try:
@@ -96,26 +87,6 @@ class TestService:
         except Exception as error:
             await self.uow.rollback()
             raise PersistenceError("Не удалось удалить тест") from error
-
-    async def _change_status(self, teacher_id: str, test_id: str, target: TestStatus) -> Test:
-        """Переход статуса: разрешён ровно один исходный статус для каждой цели."""
-        test = await self._require_test(teacher_id, test_id)
-        match target:
-            case TestStatus.published:
-                self._require_draft(test)
-            case TestStatus.archived:
-                self._require_published(test)
-            case TestStatus.draft:
-                self._require_archived(test)
-                await self._require_no_assignments(test)
-        test.status = target
-        await self._commit()
-        return test
-
-    async def _require_no_assignments(self, test: Test) -> None:
-        """Назначенный тест неизменяем: черновик открыл бы правку вопросов и вариантов."""
-        if await self.uow.assignments.has_for_test(test.id):
-            raise ConflictError(ASSIGNED_TEST_MESSAGE)
 
     async def _require_test(self, teacher_id: str, test_id: str) -> Test:
         test = await self.uow.tests.get_by_id_and_teacher(test_id, teacher_id)
@@ -126,17 +97,7 @@ class TestService:
     @staticmethod
     def _require_draft(test: Test) -> None:
         if test.status is not TestStatus.draft:
-            raise ConflictError("Действие доступно только для черновика")
-
-    @staticmethod
-    def _require_published(test: Test) -> None:
-        if test.status is not TestStatus.published:
-            raise ConflictError("Действие доступно только для опубликованного теста")
-
-    @staticmethod
-    def _require_archived(test: Test) -> None:
-        if test.status is not TestStatus.archived:
-            raise ConflictError("Действие доступно только для теста в архиве")
+            raise ConflictError(ASSIGNED_TEST_MESSAGE)
 
     async def _commit(self) -> None:
         try:

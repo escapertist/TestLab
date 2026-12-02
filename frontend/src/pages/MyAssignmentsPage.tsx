@@ -5,15 +5,13 @@ import { listMyAssignments } from "../api/assignments";
 import { startAttempt } from "../api/attempts";
 import { ApiError } from "../api/http";
 import type { MyAssignmentOut } from "../api/types";
+import { AssignmentStatusBadge } from "../components/AssignmentStatusBadge";
 import { Alert, Button, Card } from "../components/ui";
 import { useApiError } from "../hooks/useApiError";
 import { formatDateTime } from "../utils/format";
 
-function attemptActionLabel(assignment: MyAssignmentOut): string {
-  if (assignment.result_id === null) {
-    return "Начать";
-  }
-  return assignment.result_status === "in_progress" ? "Продолжить" : "Просмотреть ответы";
+function startLabel(assignment: MyAssignmentOut): string {
+  return assignment.result_id === null ? "Начать" : "Продолжить";
 }
 
 export function MyAssignmentsPage() {
@@ -22,6 +20,8 @@ export function MyAssignmentsPage() {
   const assignmentsQuery = useQuery({
     queryKey: ["assignments", "my"],
     queryFn: listMyAssignments,
+    // Балл выставляет преподаватель: список не должен показывать устаревшее состояние.
+    staleTime: 0,
   });
 
   const error = useApiError(assignmentsQuery.error);
@@ -89,35 +89,51 @@ export function MyAssignmentsPage() {
 
       {assignments.length > 0 && (
         <ul className="space-y-3">
-          {assignments.map((item) => (
-            <li key={item.id} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          {assignments.map((item) => {
+            const opened = item.result_id !== null && item.result_status !== "in_progress";
+            const content = (
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-slate-900">{item.test_title}</h2>
                   <p className="mt-1 text-xs text-slate-500">выдан {formatDateTime(item.created_at)}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  {item.result_id !== null && item.result_status !== "in_progress" ? (
-                    <Link
-                      to={`/results/${item.result_id}`}
-                      className="text-sm font-medium text-slate-900 hover:underline"
-                    >
-                      {attemptActionLabel(item)}
-                    </Link>
-                  ) : (
+                  <AssignmentStatusBadge
+                    status={item.result_status}
+                    finalScore={item.final_score}
+                    maxScore={item.max_score}
+                  />
+                  {!opened && (
                     <Button
                       onClick={() => startMutation.mutate(item.id)}
                       disabled={startMutation.isPending}
                     >
                       {startMutation.isPending && startMutation.variables === item.id
                         ? "Открываем…"
-                        : attemptActionLabel(item)}
+                        : startLabel(item)}
                     </Button>
                   )}
                 </div>
               </div>
-            </li>
-          ))}
+            );
+
+            return (
+              <li key={item.id}>
+                {opened ? (
+                  <Link
+                    to={`/results/${item.result_id}`}
+                    className="block rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:bg-slate-50"
+                  >
+                    {content}
+                  </Link>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                    {content}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

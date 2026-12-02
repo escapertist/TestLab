@@ -44,7 +44,6 @@ class Result(Base):
     answers: Mapped[list[Answer]] = relationship(
         back_populates="result",
         cascade="all, delete-orphan",
-        lazy="selectin",
     )
 
 

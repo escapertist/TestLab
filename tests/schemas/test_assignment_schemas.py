@@ -54,17 +54,19 @@ def test_lists_default_to_empty():
     assert MyAssignmentListOut(total=0).items == []
 
 
-def test_my_assignment_has_title_and_status():
+def test_my_assignment_has_title_without_test_status():
     assignment = MyAssignmentOut(
         id=uuid4(),
         test_id=uuid4(),
         test_title="Итоговый тест",
-        test_status="published",
         created_at="2026-11-24T10:15:30Z",
+        max_score=4,
     )
 
     body = assignment.model_dump(mode="json")
 
     assert body["test_title"] == "Итоговый тест"
-    assert body["test_status"] == "published"
+    assert "test_status" not in body
     assert body["created_at"].endswith("Z")
+    assert body["max_score"] == 4
+    assert body["final_score"] is None

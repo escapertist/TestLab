@@ -7,7 +7,9 @@ import { describeError } from "../api/errorMessages";
 import { ApiError } from "../api/http";
 import type { AnswerSaveRequest, AttemptQuestionOut, ResultDetailOut } from "../api/types";
 import { Alert, Button, Card, ConfirmDialog, Textarea } from "../components/ui";
+import { ScoreLabel, type ScoreTone } from "../components/ScoreLabel";
 import { useApiError } from "../hooks/useApiError";
+import { formatScore } from "../utils/format";
 
 interface AnswersState {
   selected: Record<string, string>;
@@ -15,6 +17,18 @@ interface AnswersState {
 }
 
 const EMPTY_ANSWERS: AnswersState = { selected: {}, texts: {} };
+
+function maxScore(questions: AttemptQuestionOut[]): number {
+  return questions.reduce((total, question) => total + question.points, 0);
+}
+
+function verdict(answerScore: number | null): string {
+  return answerScore !== null && answerScore > 0 ? "верно" : "неверно";
+}
+
+function answerTone(answerScore: number | null): ScoreTone {
+  return answerScore !== null && answerScore > 0 ? "emerald" : "red";
+}
 
 function seedAnswers(detail: ResultDetailOut): AnswersState {
   const selected: Record<string, string> = {};
@@ -63,6 +77,8 @@ export function AttemptPage() {
     queryKey: ["attempt", resultId],
     queryFn: () => getAttempt(resultId),
     enabled: Boolean(resultId),
+    // Балл появляется после проверки преподавателем: не показываем кэш прошлого захода.
+    staleTime: 0,
   });
 
   const detail = attemptQuery.data;
@@ -186,7 +202,9 @@ export function AttemptPage() {
   }
 
   const editable = detail.status === "in_progress";
+  const graded = detail.status === "graded";
   const answered = answeredCount(saved);
+  const answersByQuestion = new Map(detail.answers.map((answer) => [answer.question_id, answer]));
 
   return (
     <div className="space-y-4">
@@ -198,70 +216,98 @@ export function AttemptPage() {
           <h1 className="mt-1 text-xl font-semibold">{detail.test_title}</h1>
           <p className="text-sm text-slate-500">Отвечено {answered} из {detail.questions.length}</p>
         </div>
+        {graded && (
+          <ScoreLabel tone="blue">
+            Итог: {formatScore(detail.final_score)} из {formatScore(maxScore(detail.questions))}
+          </ScoreLabel>
+        )}
       </div>
 
       <ol className="space-y-3">
-        {detail.questions.map((question, index) => (
-          <li key={question.id}>
-            <Card>
-              <p className="text-xs text-slate-500">
-                Вопрос {index + 1} · {question.type === "closed" ? "закрытый" : "открытый"}
-              </p>
-              <h2 className="mt-1 font-semibold text-slate-900">{question.text}</h2>
-
-              {question.type === "closed" ? (
-                <fieldset className="mt-3 space-y-2">
-                  <legend className="sr-only">{question.text}</legend>
-                  {question.options.map((option) => (
-                    <label key={option.id} className="flex items-center gap-2 text-sm text-slate-700">
-                      <input
-                        type="radio"
-                        name={`question-${question.id}`}
-                        value={option.id}
-                        checked={drafts.selected[question.id] === option.id}
-                        disabled={!editable}
-                        onChange={() => {
-                          setDrafts((previous) => ({
-                            ...previous,
-                            selected: { ...previous.selected, [question.id]: option.id },
-                          }));
-                          save(question.id, { selected_option_id: option.id });
-                        }}
-                      />
-                      {option.text}
-                    </label>
-                  ))}
-                </fieldset>
-              ) : (
-                <Textarea
-                  className="mt-3"
-                  aria-label={`Ответ на вопрос ${index + 1}`}
-                  value={drafts.texts[question.id] ?? ""}
-                  disabled={!editable}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setDrafts((previous) => ({
-                      ...previous,
-                      texts: { ...previous.texts, [question.id]: value },
-                    }));
-                  }}
-                  onBlur={() => {
-                    const text = draftsRef.current.texts[question.id]?.trim() ?? "";
-                    if (editable && text && text !== savedRef.current.texts[question.id]) {
-                      save(question.id, { answer_text: text });
-                    }
-                  }}
-                />
-              )}
-
-              {saveError?.questionId === question.id && (
-                <p role="alert" className="mt-2 text-xs text-red-600">
-                  {saveError.message}
+        {detail.questions.map((question, index) => {
+          const answerResult = answersByQuestion.get(question.id);
+          return (
+            <li key={question.id}>
+              <Card>
+                <p className="text-xs text-slate-500">
+                  Вопрос {index + 1} · {question.type === "closed" ? "закрытый" : "открытый"}
                 </p>
-              )}
-            </Card>
-          </li>
-        ))}
+                <h2 className="mt-1 font-semibold text-slate-900">{question.text}</h2>
+
+                {question.type === "closed" ? (
+                  <fieldset className="mt-3 space-y-2">
+                    <legend className="sr-only">{question.text}</legend>
+                    {question.options.map((option) => (
+                      <label key={option.id} className="flex items-center gap-2 text-sm text-slate-700">
+                        <input
+                          type="radio"
+                          name={`question-${question.id}`}
+                          value={option.id}
+                          checked={drafts.selected[question.id] === option.id}
+                          disabled={!editable}
+                          onChange={() => {
+                            setDrafts((previous) => ({
+                              ...previous,
+                              selected: { ...previous.selected, [question.id]: option.id },
+                            }));
+                            save(question.id, { selected_option_id: option.id });
+                          }}
+                        />
+                        {option.text}
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : (
+                  <Textarea
+                    className="mt-3"
+                    aria-label={`Ответ на вопрос ${index + 1}`}
+                    value={drafts.texts[question.id] ?? ""}
+                    disabled={!editable}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setDrafts((previous) => ({
+                        ...previous,
+                        texts: { ...previous.texts, [question.id]: value },
+                      }));
+                    }}
+                    onBlur={() => {
+                      const text = draftsRef.current.texts[question.id]?.trim() ?? "";
+                      if (editable && text && text !== savedRef.current.texts[question.id]) {
+                        save(question.id, { answer_text: text });
+                      }
+                    }}
+                  />
+                )}
+
+                {graded && (
+                  <div className="mt-3 border-t border-slate-100 pt-3">
+                    {answerResult === undefined ? (
+                      <p className="text-sm text-slate-500">нет ответа</p>
+                    ) : (
+                      <>
+                        <ScoreLabel tone={answerTone(answerResult.score)}>
+                          {formatScore(answerResult.score)} из {formatScore(question.points)}
+                          {question.type === "closed" && ` · ${verdict(answerResult.score)}`}
+                        </ScoreLabel>
+                        {question.type === "open" && answerResult.teacher_comment && (
+                          <p className="mt-1 text-sm text-slate-700">
+                            Комментарий преподавателя: {answerResult.teacher_comment}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {saveError?.questionId === question.id && (
+                  <p role="alert" className="mt-2 text-xs text-red-600">
+                    {saveError.message}
+                  </p>
+                )}
+              </Card>
+            </li>
+          );
+        })}
       </ol>
 
       {!editable && (

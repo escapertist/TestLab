@@ -91,7 +91,7 @@ async def build_attempt(session) -> tuple[UnitOfWork, OrmTest, Result]:
         Material(teacher_id=teacher.id, title="M", file_path="p.pdf", filename="p.pdf")
     )
     test = await uow.tests.create_with_questions(
-        OrmTest(material_id=material.id, teacher_id=teacher.id, title="T", status=TestStatus.published),
+        OrmTest(material_id=material.id, teacher_id=teacher.id, title="T", status=TestStatus.assigned),
         [
             Question(
                 type=QuestionType.closed,

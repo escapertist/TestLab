@@ -5,7 +5,6 @@ import { AuthProvider } from "./auth/AuthProvider";
 import { GuestOnly } from "./auth/GuestOnly";
 import { RequireAuth } from "./auth/RequireAuth";
 import { Layout } from "./components/Layout";
-import { AnswersCheckPage } from "./pages/AnswersCheckPage";
 import { AttemptPage } from "./pages/AttemptPage";
 import { GradingPage } from "./pages/GradingPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -54,7 +53,6 @@ export function AppRoutes() {
         <Route path="/grading" element={<GradingPage />} />
         <Route path="/results/:resultId" element={<AttemptPage />} />
         <Route path="/results/:resultId/review" element={<ReviewPage />} />
-        <Route path="/answers/check" element={<AnswersCheckPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/materials" replace />} />
     </Routes>

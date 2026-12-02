@@ -6,7 +6,7 @@ import { mockApi } from "../test/mockApi";
 import { renderApp, seedUser } from "../test/renderApp";
 
 describe("шапка приложения", () => {
-  it("показывает преподавателю оба пункта проверки", async () => {
+  it("не показывает преподавателю удалённую проверку ответов", async () => {
     seedUser("teacher");
     mockApi({
       routes: {
@@ -18,7 +18,7 @@ describe("шапка приложения", () => {
     const screen = renderApp(["/materials"]);
 
     expect(await screen.findByRole("link", { name: "Проверка работ" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Проверка ответов" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Проверка ответов" })).not.toBeInTheDocument();
   });
 
   it("не показывает студенту пункт проверки работ", async () => {

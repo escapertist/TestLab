@@ -9,9 +9,10 @@ class UserRole(StrEnum):
 
 
 class TestStatus(StrEnum):
+    """Статус выводится из назначений: без них тест редактируемый черновик."""
+
     draft = "draft"
-    published = "published"
-    archived = "archived"
+    assigned = "assigned"
 
 
 class QuestionType(StrEnum):

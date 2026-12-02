@@ -55,9 +55,6 @@ export function Layout() {
                   <NavLink to="/grading" className={linkClass}>
                     Проверка работ
                   </NavLink>
-                  <NavLink to="/answers/check" className={linkClass}>
-                    Проверка ответов
-                  </NavLink>
                 </>
               )}
             </nav>

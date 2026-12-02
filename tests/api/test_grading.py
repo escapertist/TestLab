@@ -52,7 +52,6 @@ async def review(client, teacher, result_id: str) -> dict:
     [
         ("get", "/results", None),
         ("get", f"/results/{RESULT_ID}/answers", None),
-        ("patch", f"/answers/{ANSWER_ID}", {"teacher_score": 1.0}),
         ("post", f"/answers/{ANSWER_ID}/llm-check", None),
         ("post", f"/results/{RESULT_ID}/grade", None),
     ],
@@ -69,7 +68,6 @@ async def test_requires_token(client, method, path, payload):
     [
         ("get", "/results", None),
         ("get", f"/results/{RESULT_ID}/answers", None),
-        ("patch", f"/answers/{ANSWER_ID}", {"teacher_score": 1.0}),
         ("post", f"/answers/{ANSWER_ID}/llm-check", None),
         ("post", f"/results/{RESULT_ID}/grade", None),
     ],
@@ -176,83 +174,78 @@ async def test_review_foreign_attempt_is_not_found(client, other_teacher, teache
     assert response.status_code == 404
 
 
-async def test_patch_answer_saves_teacher_score(client, teacher, student):
+async def test_grade_saves_scores_and_freezes_attempt(client, teacher, student):
     _, result_id = await submitted_attempt(client, teacher, student)
     answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
 
-    response = await client.patch(
-        f"/answers/{answer_id}",
-        json={"teacher_score": 0.5, "teacher_comment": "Не хватает примера"},
+    graded = await client.post(
+        f"/results/{result_id}/grade",
+        json={"answers": [{"answer_id": answer_id, "teacher_score": 0.5, "teacher_comment": "Не хватает примера"}]},
         headers=teacher["headers"],
     )
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["teacher_score"] == 0.5
-    assert body["teacher_comment"] == "Не хватает примера"
-    repeated = await client.patch(
-        f"/answers/{answer_id}",
-        json={"teacher_score": 0.75},
-        headers=teacher["headers"],
-    )
-    saved = (await review(client, teacher, result_id))["items"][1]["answer"]
-    assert repeated.status_code == 200, repeated.text
-    assert saved["teacher_score"] == 0.75
-    assert saved["teacher_comment"] is None
-
-
-async def test_patch_closed_answer_is_rejected(client, teacher, student):
-    _, result_id = await submitted_attempt(client, teacher, student)
-    answer_id = (await review(client, teacher, result_id))["items"][0]["answer"]["id"]
-
-    response = await client.patch(
-        f"/answers/{answer_id}",
-        json={"teacher_score": 1.0},
-        headers=teacher["headers"],
-    )
-
-    assert response.status_code == 400
-
-
-async def test_patch_answer_validates_score(client, teacher, student):
-    _, result_id = await submitted_attempt(client, teacher, student)
-    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
-
-    too_high = await client.patch(
-        f"/answers/{answer_id}", json={"teacher_score": 2.0}, headers=teacher["headers"]
-    )
-    negative = await client.patch(
-        f"/answers/{answer_id}", json={"teacher_score": -0.1}, headers=teacher["headers"]
-    )
-
-    assert too_high.status_code == 400
-    assert negative.status_code == 422
-
-
-async def test_grade_sets_final_score_and_freezes_attempt(client, teacher, student):
-    _, result_id = await submitted_attempt(client, teacher, student)
-    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
-    await client.patch(
-        f"/answers/{answer_id}", json={"teacher_score": 0.5}, headers=teacher["headers"]
-    )
-
-    graded = await client.post(f"/results/{result_id}/grade", headers=teacher["headers"])
 
     assert graded.status_code == 200, graded.text
     body = graded.json()
     assert body["status"] == "graded"
     assert body["final_score"] == 1.5
     assert body["graded_at"] is not None
+    saved = (await review(client, teacher, result_id))["items"][1]["answer"]
+    assert saved["teacher_score"] == 0.5
+    assert saved["teacher_comment"] == "Не хватает примера"
     student_view = await client.get(f"/results/{result_id}", headers=student["headers"])
     assert student_view.json()["status"] == "graded"
     assert student_view.json()["final_score"] == 1.5
 
     repeated = await client.post(f"/results/{result_id}/grade", headers=teacher["headers"])
-    patch_after = await client.patch(
-        f"/answers/{answer_id}", json={"teacher_score": 1.0}, headers=teacher["headers"]
-    )
     assert repeated.status_code == 409
-    assert patch_after.status_code == 409
+
+
+async def test_grade_accepts_zero_score(client, teacher, student):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
+
+    response = await client.post(
+        f"/results/{result_id}/grade",
+        json={"answers": [{"answer_id": answer_id, "teacher_score": 0}]},
+        headers=teacher["headers"],
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["final_score"] == 1.0
+
+
+async def test_grade_rejects_closed_answer_in_body(client, teacher, student):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][0]["answer"]["id"]
+
+    response = await client.post(
+        f"/results/{result_id}/grade",
+        json={"answers": [{"answer_id": answer_id, "teacher_score": 1.0}]},
+        headers=teacher["headers"],
+    )
+
+    assert response.status_code == 400
+
+
+async def test_grade_validates_score(client, teacher, student):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
+
+    too_high = await client.post(
+        f"/results/{result_id}/grade",
+        json={"answers": [{"answer_id": answer_id, "teacher_score": 2.0}]},
+        headers=teacher["headers"],
+    )
+    negative = await client.post(
+        f"/results/{result_id}/grade",
+        json={"answers": [{"answer_id": answer_id, "teacher_score": -0.1}]},
+        headers=teacher["headers"],
+    )
+
+    assert too_high.status_code == 400
+    assert negative.status_code == 422
+    saved = (await review(client, teacher, result_id))["items"][1]["answer"]
+    assert saved["teacher_score"] is None
 
 
 async def test_grade_requires_open_scores(client, teacher, student):
@@ -294,19 +287,7 @@ async def test_grade_foreign_attempt_is_not_found(client, other_teacher, teacher
     assert response.status_code == 404
 
 
-async def test_unknown_attempts_and_answers_are_not_found(client, teacher):
-    review_response = await client.get(f"/results/{RESULT_ID}/answers", headers=teacher["headers"])
-    grade_response = await client.post(f"/results/{RESULT_ID}/grade", headers=teacher["headers"])
-    patch_response = await client.patch(
-        f"/answers/{ANSWER_ID}", json={"teacher_score": 1.0}, headers=teacher["headers"]
-    )
-
-    assert review_response.status_code == 404
-    assert grade_response.status_code == 404
-    assert patch_response.status_code == 404
-
-
-async def test_patch_answer_in_progress_conflicts(client, teacher, student):
+async def test_grade_in_progress_conflicts(client, teacher, student):
     test = await build_assigned_test(client, teacher, student)
     attempt = (await client.post(f"/assignments/{test['assignment_id']}/start", headers=student["headers"])).json()
     opened = next(item for item in test["questions"] if item["type"] == "open")
@@ -317,11 +298,34 @@ async def test_patch_answer_in_progress_conflicts(client, teacher, student):
     )
     answer_id = (await review(client, teacher, attempt["id"]))["items"][1]["answer"]["id"]
 
+    response = await client.post(
+        f"/results/{attempt['id']}/grade",
+        json={"answers": [{"answer_id": answer_id, "teacher_score": 0.5}]},
+        headers=teacher["headers"],
+    )
+
+    assert response.status_code == 409
+
+
+async def test_answer_patch_route_is_gone(client, teacher, student):
+    _, result_id = await submitted_attempt(client, teacher, student)
+    answer_id = (await review(client, teacher, result_id))["items"][1]["answer"]["id"]
+
     response = await client.patch(
         f"/answers/{answer_id}", json={"teacher_score": 0.5}, headers=teacher["headers"]
     )
 
-    assert response.status_code == 409
+    assert response.status_code == 404
+
+
+async def test_unknown_attempts_and_answers_are_not_found(client, teacher):
+    review_response = await client.get(f"/results/{RESULT_ID}/answers", headers=teacher["headers"])
+    grade_response = await client.post(f"/results/{RESULT_ID}/grade", headers=teacher["headers"])
+    check_response = await client.post(f"/answers/{ANSWER_ID}/llm-check", headers=teacher["headers"])
+
+    assert review_response.status_code == 404
+    assert grade_response.status_code == 404
+    assert check_response.status_code == 404
 
 
 async def test_llm_check_overwrites_verdict(client, teacher, student, fake_checker):

@@ -12,7 +12,7 @@ import { useTestCounts } from "../hooks/useTestCounts";
 
 const PAGE_SIZE = 20;
 
-type TabStatus = "all" | "published" | "draft";
+type TabStatus = "all" | "assigned" | "draft";
 
 const TABS: { status: TabStatus; label: string; emptyTitle: string; emptyHint: string }[] = [
   {
@@ -22,16 +22,16 @@ const TABS: { status: TabStatus; label: string; emptyTitle: string; emptyHint: s
     emptyHint: "Сгенерируйте тест в карточке материала — он появится здесь.",
   },
   {
-    status: "published",
-    label: "Опубликованные",
-    emptyTitle: "Опубликованных тестов нет",
-    emptyHint: "Опубликуйте черновик в карточке теста — он появится здесь.",
-  },
-  {
     status: "draft",
     label: "Черновики",
     emptyTitle: "Черновиков нет",
     emptyHint: "Сгенерируйте тест по тексту PDF: модель составит закрытые и открытые вопросы с ответами.",
+  },
+  {
+    status: "assigned",
+    label: "Назначенные",
+    emptyTitle: "Назначенных тестов нет",
+    emptyHint: "Назначьте тест студентам в его карточке — он появится здесь.",
   },
 ];
 
@@ -75,7 +75,7 @@ export function TestsPage() {
       <div>
         <h1 className="text-xl font-semibold">Тесты</h1>
         <p className="text-sm text-slate-500">
-          Архивные тесты видны только на вкладке «Все тесты».
+          Тест становится назначенным, как только его выдали студенту; изменить его содержимое после этого нельзя.
         </p>
       </div>
 

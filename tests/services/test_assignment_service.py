@@ -5,10 +5,10 @@ from sqlalchemy import func, select
 
 from testlab.errors import AssignmentValidationError, ConflictError, NotFoundError
 from testlab.models.assignment import Assignment
-from testlab.models.enums import ResultStatus, TestStatus, UserRole
+from testlab.models.enums import QuestionType, ResultStatus, TestStatus, UserRole
 from testlab.models.material import Material
 from testlab.models.result import Result
-from testlab.models.test import Test
+from testlab.models.test import Question, Test
 from testlab.models.user import User
 from testlab.repositories.uow import UnitOfWork
 from testlab.services.assignment import (
@@ -20,7 +20,11 @@ from testlab.services.assignment import (
 )
 
 
-async def build(session, status: TestStatus = TestStatus.published):
+async def build(
+    session,
+    status: TestStatus = TestStatus.draft,
+    questions: list[Question] | None = None,
+):
     uow = UnitOfWork(session)
     alice = await uow.users.create(
         User(username="alice", password_hash="x", full_name="Алиса", role=UserRole.teacher)
@@ -34,7 +38,7 @@ async def build(session, status: TestStatus = TestStatus.published):
     )
     test = await uow.tests.create_with_questions(
         Test(teacher_id=alice.id, material_id=material.id, title="Тест", status=status),
-        [],
+        questions or [],
     )
     await uow.commit()
     return uow, alice, bob, carol, test
@@ -44,7 +48,7 @@ async def count(session, model) -> int:
     return int(await session.scalar(select(func.count()).select_from(model)) or 0)
 
 
-async def test_assigns_published_test_to_students(session):
+async def test_assigns_draft_test_to_students(session):
     uow, alice, bob, carol, test = await build(session)
     service = AssignmentService(uow)
 
@@ -53,6 +57,7 @@ async def test_assigns_published_test_to_students(session):
     assert {item.student_id for item in created} == {bob.id, carol.id}
     assert {item.student.full_name for item in created} == {"Боб", "Карол"}
     assert await count(session, Assignment) == 2
+    assert test.status is TestStatus.assigned
 
 
 async def test_duplicate_ids_in_batch_mean_one_student(session):
@@ -65,15 +70,16 @@ async def test_duplicate_ids_in_batch_mean_one_student(session):
     assert await count(session, Assignment) == 1
 
 
-@pytest.mark.parametrize("status", [TestStatus.draft, TestStatus.archived])
-async def test_only_published_test_can_be_assigned(session, status):
-    uow, alice, bob, _, test = await build(session, status)
+async def test_assign_to_assigned_test_adds_students(session):
+    uow, alice, bob, carol, test = await build(session)
     service = AssignmentService(uow)
+    await service.assign(alice.id, test.id, [bob.id])
 
-    with pytest.raises(ConflictError, match="опубликованный"):
-        await service.assign(alice.id, test.id, [bob.id])
+    created = await service.assign(alice.id, test.id, [carol.id])
 
-    assert await count(session, Assignment) == 0
+    assert [item.student_id for item in created] == [carol.id]
+    assert await count(session, Assignment) == 2
+    assert test.status is TestStatus.assigned
 
 
 async def test_foreign_test_looks_missing(session):
@@ -147,10 +153,10 @@ async def test_list_for_test_hides_foreign_test(session):
         await service.list_for_test(other.id, test.id)
 
 
-async def test_list_for_test_works_for_archived_test(session):
+async def test_list_for_test_works_for_assigned_test(session):
     uow, alice, bob, _, test = await build(session)
     await uow.assignments.create_batch([Assignment(test_id=test.id, student_id=bob.id)])
-    test.status = TestStatus.archived
+    test.status = TestStatus.assigned
     await uow.commit()
     service = AssignmentService(uow)
 
@@ -189,9 +195,26 @@ async def test_list_for_student_shows_attempt_state(session):
     assert bob_items[0].result is not None
     assert bob_items[0].result.id == started.id
     assert bob_items[0].result.status is ResultStatus.in_progress
+    assert bob_items[0].max_score == 0.0
     assert carol_items[0].result is not None
     assert carol_items[0].result.id == submitted.id
     assert carol_items[0].result.status is ResultStatus.auto_checked
+
+
+async def test_list_for_student_sums_question_points(session):
+    uow, alice, bob, _, test = await build(
+        session,
+        questions=[
+            Question(type=QuestionType.closed, order_index=1, text="Первый", points=2.0),
+            Question(type=QuestionType.open, order_index=2, text="Второй", points=3.0),
+        ],
+    )
+    service = AssignmentService(uow)
+    await service.assign(alice.id, test.id, [bob.id])
+
+    items = await service.list_for_student(bob.id)
+
+    assert items[0].max_score == 5.0
 
 
 async def test_cancel_removes_assignment(session):
@@ -202,6 +225,26 @@ async def test_cancel_removes_assignment(session):
     await service.cancel(alice.id, created[0].id)
 
     assert await count(session, Assignment) == 0
+
+
+async def test_cancel_last_assignment_returns_draft(session):
+    uow, alice, bob, _, test = await build(session)
+    service = AssignmentService(uow)
+    created = await service.assign(alice.id, test.id, [bob.id])
+
+    await service.cancel(alice.id, created[0].id)
+
+    assert test.status is TestStatus.draft
+
+
+async def test_cancel_one_of_two_keeps_assigned(session):
+    uow, alice, bob, carol, test = await build(session)
+    service = AssignmentService(uow)
+    created = await service.assign(alice.id, test.id, [bob.id, carol.id])
+
+    await service.cancel(alice.id, created[0].id)
+
+    assert test.status is TestStatus.assigned
 
 
 async def test_repeated_cancel_is_not_found(session):
@@ -253,6 +296,7 @@ async def test_cancel_of_submitted_attempt_conflicts(session):
 
     assert await count(session, Assignment) == 1
     assert await count(session, Result) == 1
+    assert test.status is TestStatus.assigned
 
 
 async def test_cancel_of_started_attempt_removes_it(session):

@@ -2,20 +2,20 @@ import { waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import type { AssignmentOut, CheckItemRequest, MaterialOut } from "./api/types";
+import type { AssignmentOut, MaterialOut } from "./api/types";
 import {
   assignmentItem,
   attemptClosedQuestion,
   attemptDetail,
   attemptId,
   attemptOpenQuestion,
+  gradedAssignment,
+  gradedAttemptDetail,
   gradedReviewDetail,
   gradedTeacherResult,
   loginResponse,
   material,
   myAssignment,
-  openQuestion,
-  openTeacherAnswer,
   reviewDetail,
   secondAssignmentItem,
   startedAttempt,
@@ -29,7 +29,7 @@ import {
   testExample,
   testSummary,
 } from "./test/fixtures";
-import { jsonBody, mockApi } from "./test/mockApi";
+import { mockApi } from "./test/mockApi";
 import { renderApp, seedUser } from "./test/renderApp";
 
 describe("сценарий преподавателя целиком", () => {
@@ -69,10 +69,6 @@ describe("сценарий преподавателя целиком", () => {
           materials = [];
           return { status: 204 };
         },
-        "POST /api/answers/check": (call) => {
-          const body = jsonBody<{ answers: CheckItemRequest[] }>(call);
-          return { body: { answers: body.answers.map((item) => ({ ...item, is_correct: true })) } };
-        },
       },
     });
 
@@ -106,12 +102,6 @@ describe("сценарий преподавателя целиком", () => {
     await user.click(screen.getByRole("link", { name: new RegExp(testExample.title) }));
     expect(await screen.findByText("Что такое первичный ключ?")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("link", { name: "Проверка ответов" }));
-    await user.type(screen.getByLabelText("Вопрос"), "Что такое первичный ключ?");
-    await user.type(screen.getByLabelText("Эталонный ответ"), "Уникальный идентификатор строки");
-    await user.click(screen.getByRole("button", { name: "Проверить ответы" }));
-    expect(await screen.findByText("верно")).toBeInTheDocument();
-
     await user.click(screen.getByRole("link", { name: "Материалы" }));
     await user.click(await screen.findByRole("button", { name: "Удалить" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Удалить" }));
@@ -128,14 +118,14 @@ describe("сценарий назначения теста", () => {
   it("преподаватель назначает тест двум студентам и отменяет одного", async () => {
     const user = userEvent.setup();
     seedUser();
-    const publishedTest = { ...testExample, status: "published" as const };
+    const assignedTest = { ...testExample, status: "assigned" as const };
     const testPath = `/api/tests/${testExample.id}`;
     let assignments: AssignmentOut[] = [];
 
     mockApi({
       routes: {
         "GET /api/auth/me": { body: teacherUser },
-        [`GET ${testPath}`]: { body: publishedTest },
+        [`GET ${testPath}`]: { body: assignedTest },
         [`GET ${testPath}/assignments`]: () => ({
           body: { items: assignments, total: assignments.length },
         }),
@@ -250,21 +240,17 @@ describe("сценарий прохождения теста студентом"
 
     await user.click(screen.getByRole("link", { name: "Тесты" }));
 
-    expect(await screen.findByRole("link", { name: "Просмотреть ответы" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("link", { name: new RegExp(myAssignment.test_title) }),
+    ).toBeInTheDocument();
   });
 });
 
 describe("сценарий проверки работы преподавателем", () => {
-  it("открывает сданную работу, оценивает ответ и выставляет итог", async () => {
+  it("открывает сданную работу, ставит балл и сохраняет итог одной кнопкой", async () => {
     const user = userEvent.setup();
     seedUser();
-    let saved = false;
     let graded = false;
-    const scoredOpenAnswer = { ...openTeacherAnswer, teacher_score: 1, teacher_comment: "Верно" };
-    const scoredReview = {
-      ...reviewDetail,
-      items: [reviewDetail.items[0], { question: openQuestion, answer: scoredOpenAnswer }],
-    };
 
     mockApi({
       routes: {
@@ -273,12 +259,8 @@ describe("сценарий проверки работы преподавате�
           body: graded ? { items: [gradedTeacherResult], total: 1 } : teacherResultList,
         }),
         [`GET /api/results/${attemptId}/answers`]: () => ({
-          body: graded ? gradedReviewDetail : saved ? scoredReview : reviewDetail,
+          body: graded ? gradedReviewDetail : reviewDetail,
         }),
-        [`PATCH /api/answers/${openTeacherAnswer.id}`]: () => {
-          saved = true;
-          return { body: scoredOpenAnswer };
-        },
         [`POST /api/results/${attemptId}/grade`]: () => {
           graded = true;
           return { body: gradedTeacherResult };
@@ -300,15 +282,41 @@ describe("сценарий проверки работы преподавате�
 
     await user.type(screen.getByLabelText("Балл"), "1");
     await user.type(screen.getByLabelText("Комментарий"), "Верно");
-    await user.click(screen.getByRole("button", { name: "Сохранить оценку" }));
-    expect(await screen.findByText(/Сохранено: 1/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сохранить итог" }));
 
-    await user.click(screen.getByRole("button", { name: "Выставить итог" }));
     expect(await screen.findByText("Работа проверена")).toBeInTheDocument();
     expect(screen.getByText(/Итоговый балл: 2/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: "← К проверке работ" }));
     expect(await screen.findByText("оценено")).toBeInTheDocument();
     expect(screen.getByText(/итог: 2/)).toBeInTheDocument();
+  });
+});
+
+describe("сценарий студента после проверки работы", () => {
+  it("видит балл на карточке и разбор по вопросам с комментарием преподавателя", async () => {
+    const user = userEvent.setup();
+    seedUser("student");
+
+    mockApi({
+      routes: {
+        "GET /api/auth/me": { body: studentUser },
+        "GET /api/assignments/my": { body: { items: [gradedAssignment], total: 1 } },
+        [`GET /api/results/${gradedAssignment.result_id}`]: { body: gradedAttemptDetail },
+      },
+    });
+
+    const screen = renderApp(["/assignments"]);
+
+    expect(await screen.findByText("Оценка 1.5/2")).toBeInTheDocument();
+    expect(screen.queryByText("Тест проверен")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: new RegExp(gradedAssignment.test_title) }));
+
+    expect(await screen.findByText("Итог: 1.5 из 2")).toBeInTheDocument();
+    expect(screen.getByText("1 из 1 · верно")).toBeInTheDocument();
+    expect(screen.getByText("Комментарий преподавателя: Не хватает примера")).toBeInTheDocument();
+    expect(screen.queryByText(/комментарий модели/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/эталон/i)).not.toBeInTheDocument();
   });
 });
