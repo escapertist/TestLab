@@ -83,6 +83,7 @@
 | `testlab-init-db [--reset]` | `.\.venv\Scripts\testlab-init-db.exe [--reset]` |
 | `uv run ruff check .` | `.\.venv\Scripts\python.exe -m ruff check . --no-cache` |
 | `uv run pytest -q` | `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` |
+| `uv run mypy` | `.\.venv\Scripts\python.exe -m mypy` |
 | `uv add <package>` | `uv add <package>` |
 
 Примечания:
@@ -90,6 +91,9 @@
 - `--no-cache` для ruff: `.ruff_cache` может быть read-only, иначе линтер падает с кодом 1 при «All checks passed».
 - Тесты используют `.test-tmp/` (системный temp может быть read-only); `pytest-cacheprovider` отключён по той же причине.
 - При `Could not acquire lock` задай `UV_CACHE_DIR=.uv-cache`.
+- `mypy` настроен в `pyproject.toml` (`strict = true`, `files = ["src"]`): проверяется только `src/`,
+  тесты не проверяются. `uv build` (sdist + wheel) на Windows падает внутри распаковки архива —
+  известная особенность окружения, для артефакта используй `uv build --wheel`.
 
 ## Фронтенд
 `frontend/` — отдельное приложение React + TypeScript + Vite, не часть Python-пакета: `src/api` (`http.ts` — единственная точка `fetch`, `types.ts`, модули запросов), `src/auth` (сессия в `localStorage`, `AuthProvider`, `RequireAuth`, `GuestOnly`), `src/components`, `src/pages`, `src/test` (моки и `renderApp`). Запросы идут на `/api`, прокси `server`/`preview` в `vite.config.ts` режет префикс и ведёт на `127.0.0.1:8000` — CORS и раздача статики в FastAPI не нужны. Тесты — `vitest` + Testing Library, пул `threads` (песочница запрещает `spawn`).
@@ -115,7 +119,7 @@
 - Readability counts.
 - Errors should never pass silently.
 
-Типизация: аннотируй все публичные функции и модели; предпочитай `str | None` вместо `Optional[str]`. Доменные ошибки идут в `errors.py`, а не в голый `Exception`. Комментарии должны быть краткими.
+Типизация: аннотируй все публичные функции и модели; предпочитай `str | None` вместо `Optional[str]`. Код в `src/` обязан проходить `uv run mypy` (strict) — проверка машинная, а не на доверии. Если параметр по контракту слоёв не имеет имени типа (роутеры не импортируют `models`), это `Any` с комментарием, а не молчание. Доменные ошибки идут в `errors.py`, а не в голый `Exception`. Комментарии должны быть краткими.
 
 ## Перед изменением
 1. Вписывается в текущую архитектуру — приступай.

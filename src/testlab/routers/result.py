@@ -1,6 +1,6 @@
 """Маршруты прохождения теста: начало попытки, её чтение, ответы и сдача."""
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
@@ -58,8 +58,8 @@ async def save_answer(
         answer_text=payload.answer_text,
     )
     return AttemptAnswerOut(
-        question_id=answer.question_id,
-        selected_option_id=answer.selected_option_id,
+        question_id=UUID(answer.question_id),
+        selected_option_id=UUID(answer.selected_option_id) if answer.selected_option_id is not None else None,
         answer_text=answer.answer_text,
     )
 
@@ -74,18 +74,20 @@ async def submit_attempt(
     return _result_out(detail.result, detail.test.id)
 
 
-def _result_out(result, test_id: str) -> ResultOut:
+# Роутеры не импортируют модели (контракт tests/test_imports.py), поэтому строки попытки и
+# ответа приходят без имени типа — как и в `model_validate`, который принимает произвольный объект.
+def _result_out(result: Any, test_id: str) -> ResultOut:
     return ResultOut(
         id=result.id,
         assignment_id=result.assignment_id,
-        test_id=test_id,
+        test_id=UUID(test_id),
         status=result.status,
         auto_score=result.auto_score,
         final_score=result.final_score,
     )
 
 
-def _answer_out(answer, grade: AnswerGrade | None) -> AttemptAnswerResultOut:
+def _answer_out(answer: Any, grade: AnswerGrade | None) -> AttemptAnswerResultOut:
     """Балл и комментарий приходят только для проверенной попытки."""
     return AttemptAnswerResultOut(
         question_id=answer.question_id,
@@ -98,9 +100,9 @@ def _answer_out(answer, grade: AnswerGrade | None) -> AttemptAnswerResultOut:
 
 def _detail_out(detail: AttemptDetail) -> ResultDetailOut:
     return ResultDetailOut(
-        id=detail.result.id,
-        assignment_id=detail.result.assignment_id,
-        test_id=detail.test.id,
+        id=UUID(detail.result.id),
+        assignment_id=UUID(detail.result.assignment_id),
+        test_id=UUID(detail.test.id),
         status=detail.result.status,
         auto_score=detail.result.auto_score,
         final_score=detail.result.final_score,

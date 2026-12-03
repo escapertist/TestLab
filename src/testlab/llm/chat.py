@@ -1,5 +1,8 @@
 """Создание клиентов GigaChat: по одному на роль, без фабрики."""
 
+from typing import cast
+
+from langchain_core.language_models import LanguageModelInput
 from langchain_core.runnables import Runnable
 from langchain_gigachat import GigaChat
 
@@ -21,13 +24,15 @@ def create_chat(config: LLMConfig, model: str, temperature: float) -> GigaChat:
     )
 
 
-def generation_client() -> Runnable:
+def generation_client() -> Runnable[LanguageModelInput, Test]:
     """Клиент генерации теста: структурированный вывод по схеме теста."""
     chat = create_chat(settings.llm, settings.llm.generation_model, settings.llm.generation_temperature)
-    return chat.with_structured_output(Test)
+    # `with_structured_output` объявлен как `Runnable[..., dict | BaseModel]`: сужаем до схемы,
+    # которую сами же и передали, иначе тип ответа теряется по всей цепочке.
+    return cast(Runnable[LanguageModelInput, Test], chat.with_structured_output(Test))
 
 
-def check_client() -> Runnable:
+def check_client() -> Runnable[LanguageModelInput, Verdict]:
     """Клиент проверки ответа: структурированный вердикт `is_correct`."""
     chat = create_chat(settings.llm, settings.llm.check_model, settings.llm.check_temperature)
-    return chat.with_structured_output(Verdict)
+    return cast(Runnable[LanguageModelInput, Verdict], chat.with_structured_output(Verdict))

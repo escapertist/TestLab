@@ -1,5 +1,7 @@
 """Доменные исключения и их маппинг в HTTP-ответы."""
 
+from collections.abc import Awaitable, Callable
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
@@ -87,14 +89,14 @@ _STATUS_BY_ERROR: dict[type[Exception], int] = {
 }
 
 
-def _make_handler(status_code: int):
+def _make_handler(status_code: int) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
     async def handler(_: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=status_code, content={"detail": str(exc)})
 
     return handler
 
 
-async def _integrity_error_handler(_: Request, __: IntegrityError) -> JSONResponse:
+async def _integrity_error_handler(_: Request, __: Exception) -> JSONResponse:
     # Детали SQL не отдаём клиенту: ответ не должен раскрывать схему БД.
     return JSONResponse(status_code=400, content={"detail": "Данные уже существуют"})
 

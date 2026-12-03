@@ -134,7 +134,9 @@ class TestService:
         return built
 
     @staticmethod
-    def _generation_params(text: str, closed_count: int, open_count: int, options_count: int) -> dict:
+    def _generation_params(
+        text: str, closed_count: int, open_count: int, options_count: int
+    ) -> dict[str, object]:
         sent_chars = min(len(text), settings.llm.max_input_chars)
         return {
             "model": settings.llm.generation_model,

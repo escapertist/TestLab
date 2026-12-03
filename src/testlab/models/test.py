@@ -26,7 +26,7 @@ class Test(Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[TestStatus] = mapped_column(SqlEnum(TestStatus), default=TestStatus.draft, nullable=False)
-    generation_params: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    generation_params: Mapped[dict[str, object]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),

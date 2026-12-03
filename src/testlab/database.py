@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 
 from sqlalchemy import event
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -24,7 +25,7 @@ def enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
         return
 
     @event.listens_for(engine.sync_engine, "begin")
-    def _set_foreign_keys(connection) -> None:
+    def _set_foreign_keys(connection: Connection) -> None:
         connection.exec_driver_sql("PRAGMA foreign_keys=ON")
 
 

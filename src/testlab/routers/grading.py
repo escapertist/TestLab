@@ -1,6 +1,6 @@
 """Маршруты проверки попыток преподавателем: список, просмотр, оценка ответа и итог."""
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -78,7 +78,9 @@ async def recheck_answer(
     return _answer_out(await service.recheck_answer(user.id, str(answer_id)))
 
 
-def _teacher_result_out(result) -> TeacherResultOut:
+# Роутеры не импортируют модели (контракт tests/test_imports.py), поэтому строка попытки и
+# ответа приходят без имени типа — как и в `model_validate`, который принимает произвольный объект.
+def _teacher_result_out(result: Any) -> TeacherResultOut:
     return TeacherResultOut(
         id=result.id,
         assignment_id=result.assignment_id,
@@ -107,7 +109,7 @@ def _review_out(review: AttemptReview) -> ResultReviewOut:
     )
 
 
-def _answer_out(answer) -> TeacherAnswerOut:
+def _answer_out(answer: Any) -> TeacherAnswerOut:
     return TeacherAnswerOut(
         id=answer.id,
         question_id=answer.question_id,
