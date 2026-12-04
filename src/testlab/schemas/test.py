@@ -116,7 +116,7 @@ class TestOut(BaseModel):
     material_title: str
     title: str
     status: TestStatus
-    generation_params: dict
+    generation_params: dict[str, object]
     created_at: UtcDatetime
     questions: list[QuestionOut] = Field(default_factory=list)
 

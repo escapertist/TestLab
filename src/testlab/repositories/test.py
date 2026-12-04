@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload, selectinload
+from sqlalchemy.orm.strategy_options import _AbstractLoad
 
 from testlab.models.enums import TestStatus
 from testlab.models.test import Question, Test
@@ -95,5 +96,6 @@ class QuestionRepository:
         await self.session.flush()
 
 
-def _with_questions():
+def _with_questions() -> tuple[_AbstractLoad, ...]:
+    """Опции загрузки вопросов и вариантов: публичного имени у этого типа SQLAlchemy нет."""
     return (selectinload(Test.questions).selectinload(Question.options),)

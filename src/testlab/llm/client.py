@@ -1,10 +1,10 @@
 """Адаптеры GigaChat: промпт, структурированный вызов и маппинг ошибок."""
 
 import asyncio
-from typing import Any
 
 from gigachat.exceptions import GigaChatException, RateLimitError
 from langchain_core.exceptions import OutputParserException
+from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from pydantic import ValidationError
@@ -22,7 +22,7 @@ RETRY_DELAY_SECONDS = 2.0
 class TestGenerator:
     """Генерация теста по тексту материала через структурированный ответ модели."""
 
-    def __init__(self, chain: Runnable, config: LLMConfig) -> None:
+    def __init__(self, chain: Runnable[LanguageModelInput, Test], config: LLMConfig) -> None:
         self._chain = chain
         self._config = config
 
@@ -51,7 +51,7 @@ class TestGenerator:
 class AnswerChecker:
     """Проверка одного ответа учащегося через структурированный вердикт модели."""
 
-    def __init__(self, chain: Runnable, config: LLMConfig) -> None:
+    def __init__(self, chain: Runnable[LanguageModelInput, Verdict], config: LLMConfig) -> None:
         self._chain = chain
         self._config = config
 
@@ -69,7 +69,9 @@ class AnswerChecker:
         return verdict
 
 
-async def _call(chain: Runnable, prompt: str, response_error: str) -> Any:
+async def _call[Output](
+    chain: Runnable[LanguageModelInput, Output], prompt: str, response_error: str
+) -> Output | None:
     """Вызов модели с повтором на лимит частоты: `429` — единственная ошибка, которую ждём."""
     messages = [SystemMessage(SYSTEM_PROMPT), HumanMessage(prompt)]
     attempt = 0
